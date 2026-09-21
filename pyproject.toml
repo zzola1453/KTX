@@ -1,0 +1,31 @@
+[project]
+name = "ktx-maint-bot"
+version = "0.1.0"
+description = "로컬 LLM(Ollama) + RAG 기반 설비 긴급 보수·유지관리 지원 챗봇 MVP"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi",
+    "uvicorn[standard]",
+    "sse-starlette",
+    "pydantic-settings",
+    "pymupdf",
+    "qdrant-client",
+    "ollama",
+    "kiwipiepy",
+    "rank-bm25",
+]
+
+[project.optional-dependencies]
+rerank = ["sentence-transformers"]
+dev = ["pytest", "httpx"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

@@ -1,0 +1,74 @@
+"""PDF → 페이지별 텍스트 블록 추출 (PyMuPDF)."""
+
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import pymupdf
+
+PAGE_LABEL_RE = re.compile(r"^·?\s*(\d{1,2}-\d{1,3})\s*·?$")
+CAPTION_RE = re.compile(r"\[(그림|표)\s*(\d+-\d+)\]")
+
+
+@dataclass
+class Block:
+    x0: float
+    y0: float
+    x1: float
+    y1: float
+    text: str
+
+
+@dataclass
+class Page:
+    number: int  # 1-based
+    height: float
+    blocks: list[Block]
+    page_label: str | None = None
+    captions: list[str] = field(default_factory=list)  # 예: ["그림 2-5", "표 2-1"]
+
+
+def load_pdf(path: Path) -> list[Page]:
+    pages: list[Page] = []
+    with pymupdf.open(path) as doc:
+        for p in doc:
+            blocks = [
+                Block(b[0], b[1], b[2], b[3], b[4])
+                for b in p.get_text("blocks", sort=True)
+                if b[6] == 0 and b[4].strip()  # 텍스트 블록만
+            ]
+            label = None
+            for b in blocks:
+                m = PAGE_LABEL_RE.match(b.text.strip())
+                if m and (b.y0 > p.rect.height * 0.9):
+                    label = m.group(1)
+            caps = [f"{k} {n}" for b in blocks for k, n in CAPTION_RE.findall(b.text)]
+            pages.append(Page(p.number + 1, p.rect.height, blocks, label, caps))
+    return pages
+
+
+def extract_figures(path: Path, out_dir: Path, pages_with_captions: set[int], dpi: int = 110) -> list[dict]:
+    """VLM 단계 대비: 임베디드 이미지와, 그림·표 캡션이 있는 페이지 렌더링을 저장한다.
+
+    이 PDF의 표 본문 상당수는 텍스트 레이어가 없는 벡터 그래픽이라 페이지 렌더링이 필요하다.
+    """
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stem = path.stem
+    saved: list[dict] = []
+    with pymupdf.open(path) as doc:
+        for p in doc:
+            pno = p.number + 1
+            for i, img in enumerate(p.get_images(full=True)):
+                pix = pymupdf.Pixmap(doc, img[0])
+                if pix.width < 80 or pix.height < 80:  # 아이콘·장식 제외
+                    continue
+                if pix.n - pix.alpha >= 4:  # CMYK → RGB
+                    pix = pymupdf.Pixmap(pymupdf.csRGB, pix)
+                f = out_dir / f"{stem}_p{pno:03d}_img{i}.png"
+                pix.save(f)
+                saved.append({"file": f.name, "page": pno, "kind": "embedded"})
+            if pno in pages_with_captions:
+                f = out_dir / f"{stem}_p{pno:03d}_page.png"
+                p.get_pixmap(dpi=dpi).save(f)
+                saved.append({"file": f.name, "page": pno, "kind": "page_render"})
+    return saved

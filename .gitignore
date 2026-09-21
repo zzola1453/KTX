@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+
+# 생성물 (scripts/ingest.py 로 재생성)
+Data/using/
+eval/results/
+*.egg-info/
+
+# 외부 비공개 자료
+dfaft proposal/

@@ -1,0 +1,111 @@
+import re
+import threading
+import uuid
+from collections import deque
+from collections.abc import Iterator
+
+from app.generation.llm import LLM
+from app.generation.prompts import NOT_FOUND, SYSTEM_PROMPT, build_user_prompt
+from app.retrieval.hybrid import HybridRetriever
+from app.retrieval.router import route
+from app.schemas import Chunk, Source
+
+MAX_TURNS = 4  # 세션당 최근 대화 턴 수 (질문·답변 한 쌍 = 1턴)
+
+
+class SessionStore:
+    """MVP용 인메모리 대화 이력. 서버 재시작 시 사라진다."""
+
+    def __init__(self):
+        self._data: dict[str, deque] = {}
+        self._lock = threading.Lock()
+
+    def get(self, sid: str) -> list[dict]:
+        with self._lock:
+            return list(self._data.get(sid, []))
+
+    def append(self, sid: str, question: str, answer: str) -> None:
+        with self._lock:
+            q = self._data.setdefault(sid, deque(maxlen=MAX_TURNS * 2))
+            q.append({"role": "user", "content": question})
+            q.append({"role": "assistant", "content": answer})
+
+
+def is_found(answer: str) -> bool:
+    return not answer.strip().startswith(NOT_FOUND)
+
+
+def cited_hits(answer: str, hits: list[tuple[Chunk, float]]) -> list[tuple[Chunk, float]]:
+    """답변에 [n]으로 인용된 근거만 남긴다. 인용 표기가 없으면 검색 결과 전체를 돌려준다."""
+    if not is_found(answer):
+        return []
+    nums = {int(n) for n in re.findall(r"\[(\d{1,2})\]", answer)}
+    picked = [h for i, h in enumerate(hits, 1) if i in nums]
+    return picked or hits
+
+
+def to_sources(hits: list[tuple[Chunk, float]]) -> list[Source]:
+    return [
+        Source(
+            chunk_id=c.chunk_id,
+            section_no=c.section_no,
+            section_title=c.section_title,
+            section_path=c.section_path,
+            page_start=c.page_start,
+            page_end=c.page_end,
+            page_label=c.page_label,
+            org=c.org,
+            score=round(s, 4),
+            snippet=c.text[:200],
+        )
+        for c, s in hits
+    ]
+
+
+class ChatService:
+    def __init__(
+        self, retriever: HybridRetriever, llm: LLM, sessions: SessionStore | None = None, selector=None
+    ):
+        self.retriever = retriever
+        self.llm = llm
+        self.sessions = sessions or SessionStore()
+        self.selector = selector  # EvidenceSelector | None
+
+    def _search_query(self, question: str, history: list[dict]) -> str:
+        # 후속 질문("그 다음엔?")도 검색되도록 직전 사용자 질문을 붙인다
+        prev = [m["content"] for m in history if m["role"] == "user"]
+        return f"{prev[-1]} {question}" if prev else question
+
+    def prepare(self, question: str, session_id: str | None, top_k: int | None, org: str | None):
+        sid = session_id or uuid.uuid4().hex
+        history = self.sessions.get(sid)
+        rt = route(question, org)
+        hits = self.retriever.retrieve(self._search_query(question, history), rt, top_k)
+        if self.selector is not None:
+            hits = self.selector.select(question, hits)
+        messages = [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            *history,
+            {"role": "user", "content": build_user_prompt(question, [c for c, _ in hits])},
+        ]
+        return sid, rt, hits, messages
+
+    def answer(self, question: str, session_id: str | None = None, top_k: int | None = None, org: str | None = None):
+        sid, rt, hits, messages = self.prepare(question, session_id, top_k, org)
+        text = self.llm.chat(messages)
+        self.sessions.append(sid, question, text)
+        return sid, rt, hits, text
+
+    def stream(
+        self, question: str, session_id: str | None = None, top_k: int | None = None, org: str | None = None
+    ) -> tuple[str, object, list, Iterator[str]]:
+        sid, rt, hits, messages = self.prepare(question, session_id, top_k, org)
+
+        def gen() -> Iterator[str]:
+            buf = []
+            for tok in self.llm.stream(messages):
+                buf.append(tok)
+                yield tok
+            self.sessions.append(sid, question, "".join(buf))
+
+        return sid, rt, hits, gen()

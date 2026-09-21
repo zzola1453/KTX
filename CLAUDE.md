@@ -1,0 +1,92 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## 개요
+
+설비 긴급 보수·유지관리 지원 챗봇 MVP. 사내 매뉴얼을 RAG로 검색하고 **로컬 LLM(Ollama)** 이 근거를 인용해 답한다. 외부 LLM API는 쓰지 않는다.
+
+현재 데이터는 코레일 데이터 수령 전 임시 검증용 `Data/raw/비상시조치.pdf`(철도차량운전면허 표준교재)다. 코드는 도메인 비종속이므로 `Data/raw`만 교체하고 재색인하면 된다. 상세 배경·평가 수치는 `README.md`, `Context/MVP_temp.md`(플랜), `Context/MVP_performance.md`(성능 분석)에 있다.
+
+## 필수 사전 조건
+
+외부 서비스 두 개가 떠 있어야 색인·질의가 동작한다.
+
+```bash
+docker compose up -d                              # Qdrant :6333
+ollama pull bge-m3 && ollama pull qwen2.5:14b     # 임베딩 + LLM
+```
+
+`pytest`는 외부 서비스 없이 돈다(Retriever·LLM을 가짜로 대체).
+
+## 명령어
+
+```bash
+pip install -e ".[dev]"                # 재순위화까지 쓰려면 ".[dev,rerank]"
+
+python scripts/ingest.py               # Data/raw 전체 색인 (Qdrant + BM25 + chunks.jsonl)
+python scripts/ingest.py --dry-run     # 청킹만 (Ollama·Qdrant 불필요, 청크 검수용)
+python scripts/ingest.py --no-figures  # 그림 추출 생략
+
+uvicorn app.main:app --port 8000       # http://localhost:8000/docs
+
+python scripts/ask.py "질문"                               # 검색 + 생성
+python scripts/ask.py --retrieve-only --mode bm25 "질문"   # mode: hybrid|dense|bm25
+
+python scripts/eval.py                          # 검색만 (dense/bm25/hybrid 비교)
+python scripts/eval.py --generate               # + 생성 평가 (50문항, 수 분 소요)
+python scripts/eval.py --generate --no-select --model qwen3:14b
+python scripts/eval_confusion.py --repeat 2     # 섹션 혼동 평가
+python scripts/eval_confusion.py --no-select --label baseline
+
+pytest
+pytest tests/test_chunker.py::test_이름          # 단일 테스트
+```
+
+평가 결과는 `eval/results/`에 타임스탬프 JSON(+ `eval.py`는 Markdown도)으로 저장된다.
+
+## 아키텍처
+
+### 질의 경로 (`ChatService.prepare` → `app/generation/chat.py`)
+
+```
+질문 → route()          에러코드 정규식 감지 → Route(kind, dense/sparse 가중치, Qdrant 필터 conditions)
+     → _search_query()  직전 사용자 질문을 붙여 후속 질문("그럼 서울교통공사는?")도 검색되게 함
+     → HybridRetriever  dense(Qdrant/bge-m3) + BM25(kiwipiepy) → RRF(k=60) → (선택) cross-encoder rerank
+     → EvidenceSelector LLM이 JSON 스키마로 상위 근거 중 상황·기관·주체가 맞는 것만 최대 3개 선택
+     → 프롬프트 조립     SYSTEM_PROMPT + 최근 4턴 이력 + <근거> 블록
+     → LLM.chat/stream
+```
+
+### 설계상 알아둘 점
+
+- **근거 선택(`selector.py`)이 이 프로젝트의 핵심 개선점.** 비슷한 섹션(터널/승강장, 한국철도공사/서울교통공사)을 LLM이 섞어 답하는 문제를 잡는다. 섹션 혼동 통과율 0.64 → 0.93. 실패하거나 빈 선택이면 원래 hits를 그대로 통과시킨다(fail-open). `SELECT_ON=false`로 끌 수 있다.
+- **인용 기반 출처 필터링.** LLM 답변의 `[n]` 표기를 파싱해 실제로 인용된 근거만 `sources`에 넣는다(`cited_hits`). `found` 여부는 답변이 `NOT_FOUND` 상수로 시작하는지로 판정한다(`is_found`). 즉 **`prompts.py`의 규칙 4(인용 표기)와 규칙 2(NOT_FOUND 문구)를 바꾸면 API 응답 계약과 평가 지표가 같이 깨진다.**
+- **서비스 조립은 `app/deps.py` 한 곳.** API·CLI·평가 스크립트가 모두 `build_service` / `build_retriever`를 쓴다. 새 컴포넌트는 여기에 연결한다. 재색인 후에는 `reset_service()`가 BM25 인덱스를 다시 읽는다(세션 이력도 초기화됨).
+- **세션은 인메모리**(`SessionStore`, 최근 4턴). 서버 재시작 시 사라진다.
+- **에러코드 경로는 스텁 상태.** 라우터·스키마·Qdrant 필터·테스트는 준비돼 있으나 `load_error_code_table`(`app/ingest/error_codes.py`)이 미구현이라 CSV/XLSX는 건너뛴다. 구현 시 행마다 `doc_type="error_code"` 청크를 만들면 `route(has_error_code_docs=True)`가 정확 매칭 필터를 건다.
+
+### 색인 경로 (`app/ingest/pipeline.py`)
+
+`Data/raw/*.pdf` → `loader.py`(PyMuPDF 블록 추출, 인쇄 쪽번호·캡션 감지) → `cleaner.py`(반복 머리글 통계 감지, 한글 줄바꿈 복원) → `chunker.py` → 임베딩 → Qdrant 컬렉션 재생성 + BM25 pickle + `chunks.jsonl`.
+
+`chunker.py`가 가장 까다로운 부분이다. 번호 제목(`2.3.4.3`) 기준으로 섹션을 나누되:
+- `SectionTracker.accept`가 번호 역행·장 건너뜀을 걸러 본문 속 숫자(`5.0 이상`)나 목차 반복을 제목으로 오인하지 않게 한다.
+- 항목 기호로 시작하지 않고 앞 문단이 `.`/`:`로 안 끝나면 이어지는 줄로 보고 합친다(들여쓰기 줄이 별도 블록으로 떨어지는 PDF 특성).
+- `section_path`에 기관명이 있으면 `org` 메타데이터로 뽑는다.
+- 긴 섹션은 문단 경계에서 1000자 이하로 나누고 마지막 문단을 겹친다.
+
+청킹을 손대면 `--dry-run`으로 `Data/using/chunks.jsonl`을 검수하고, 재색인 후 `scripts/eval.py`로 검색 지표를 이전 기준선과 비교한다.
+
+## 설정
+
+모든 설정은 `.env`(`.env.example` 참고) → `app/config.py`의 pydantic `Settings`. 경로 기본값은 프로젝트 루트 기준이며 `get_settings()`는 `lru_cache`라 테스트에서 바꾸려면 캐시를 지워야 한다.
+
+## 생성물 (git 미추적)
+
+`Data/using/`(chunks.jsonl, bm25.pkl, figures/)과 `eval/results/`는 스크립트가 재생성한다.
+
+## 평가 데이터 형식
+
+- `eval/qa_golden.jsonl`: `{id, question, gold: [섹션번호], keywords}` — `gold`가 빈 배열이면 문서 밖 질문(거절해야 정답).
+- `eval/qa_confusion.jsonl`: `{id, split: dev|holdout, question, gold, must, forbid, note}` — `must` 포함 + `forbid` 미포함 + 인용 섹션이 모두 `gold` 안일 때만 통과.
