@@ -32,50 +32,173 @@ Client ─ FastAPI ─┬─ POST /chat, /chat/stream
 
 | 항목 | 버전·사양 | 비고 |
 |---|---|---|
-| Python | 3.11 이상 | |
-| Docker | Docker Desktop 등 | Qdrant 실행용 |
-| [Ollama](https://ollama.com/download) | 최신 | 임베딩·LLM 로컬 실행 |
-| GPU | VRAM 16GB 권장 (RTX 4080 SUPER에서 검증) | `qwen2.5:14b` + `bge-m3` 동시 적재. CPU만 쓰면 응답이 매우 느림 |
+| Python | 3.11 이상 | venv 또는 conda |
+| Docker | Docker Desktop(Windows·macOS) / Docker Engine + Compose 플러그인(Linux) | **Qdrant만** 컨테이너로 실행 |
+| [Ollama](https://ollama.com/download) | 최신 (0.24.0에서 검증) | 임베딩·LLM 로컬 실행. **Docker가 아니라 호스트에 직접 설치** |
+| GPU | VRAM 16GB 권장 (RTX 4080 SUPER에서 검증) | `qwen2.5:14b` + `bge-m3` 동시 적재 시 약 12.1GB. CPU만 쓰면 응답이 매우 느림 |
+| 디스크 | 약 12GB 이상 | 모델 약 10GB + Qdrant·가상환경 등 |
 
-`pytest`는 위 외부 서비스 없이도 돌아갑니다.
+- 사양이 낮은 PC·노트북(예: 맥 8GB)은 모델을 줄여야 합니다. 사양별 권장 모델과 VRAM 실측은 [`Context/models.md`](Context/models.md) 참고.
+- `pytest`는 위 외부 서비스 없이도 돌아갑니다.
 
-## 빠른 시작
+## 설치
+
+전체 순서는 OS와 관계없이 같습니다: **① Docker·Ollama 설치 → ② 코드 받기·Qdrant 실행 → ③ 모델 받기 → ④ 파이썬 환경 → ⑤ 색인 → ⑥ 실행**.
+①만 OS별로 다르고 ②부터는 명령이 거의 같습니다(가상환경 활성화·파일 복사 명령만 다름).
+
+### ① OS별 준비 (Docker·Ollama)
+
+<details open>
+<summary><b>Windows</b></summary>
+
+1. [Docker Desktop](https://www.docker.com/products/docker-desktop/) 설치 후 실행 (WSL2 백엔드 권장)
+2. [Ollama](https://ollama.com/download) Windows 설치 파일 실행. 설치 후 백그라운드에서 `localhost:11434`로 동작
+   - WSL 안에 Linux용 Ollama를 설치해도 됩니다(개발 PC는 이 방식). WSL의 `localhost:11434`는 Windows에서도 그대로 접속됩니다.
+3. NVIDIA 드라이버가 최신인지 확인: `nvidia-smi`
+
+</details>
+
+<details>
+<summary><b>macOS (Apple Silicon)</b></summary>
+
+1. [Docker Desktop for Mac](https://www.docker.com/products/docker-desktop/) 설치 후 실행 (메뉴바에 고래 아이콘이 떠 있어야 함)
+2. Ollama를 **맥 앱으로 직접 설치**: [ollama.com/download](https://ollama.com/download) 또는
+   ```bash
+   curl -fsSL https://ollama.com/install.sh | sh
+   ```
+   > ⚠️ Ollama를 Docker 컨테이너로 띄우지 마세요. Docker Desktop for Mac 안에서는 GPU(Metal)를 쓸 수 없어 CPU로만 돌고 매우 느립니다.
+3. 메모리 확인: 사과 메뉴 → 이 Mac에 관하여. 통합 메모리 중 GPU가 쓸 수 있는 양은 약 2/3~3/4입니다.
+
+   | 통합 메모리 | 권장 LLM (`.env`의 `LLM_MODEL`) |
+   |---|---|
+   | 24GB 이상 | `qwen2.5:14b` (기본값 그대로) |
+   | 16GB | `qwen3.5:9b` 또는 `qwen2.5:7b` |
+   | 8GB | `qwen2.5:3b` + `LLM_NUM_CTX=4096`. 품질 저하가 크므로 가능하면 GPU PC를 서버로 쓰고 브라우저로 접속 |
+
+- Intel 맥은 GPU 가속이 사실상 안 되므로 권장하지 않습니다.
+
+</details>
+
+<details>
+<summary><b>Linux (Ubuntu 기준)</b></summary>
+
+1. NVIDIA 드라이버 설치 확인: `nvidia-smi`가 GPU를 보여야 합니다.
+2. Docker Engine + Compose 플러그인 설치 ([공식 문서](https://docs.docker.com/engine/install/ubuntu/))
+   ```bash
+   curl -fsSL https://get.docker.com -o get-docker.sh
+   sudo sh get-docker.sh                     # docker-ce, docker-compose-plugin 포함
+
+   # sudo 없이 docker 쓰기 (적용하려면 로그아웃 후 재로그인 또는 newgrp docker)
+   sudo usermod -aG docker $USER
+   newgrp docker
+   docker run hello-world                    # 동작 확인
+   ```
+3. Ollama 설치 (systemd 서비스로 등록되어 부팅 시 자동 실행)
+   ```bash
+   curl -fsSL https://ollama.com/install.sh | sh
+   systemctl status ollama                   # active (running) 확인
+   ```
+
+</details>
+
+### ② 코드 받기 · Docker로 Qdrant 실행
 
 ```bash
-# 0) 코드 받기
-git clone https://github.com/<아이디>/ktx-maint-bot.git
-cd ktx-maint-bot
+git clone https://github.com/zzola1453/KTX.git
+cd KTX
+```
 
-# 1) 인프라
-docker compose up -d                       # Qdrant :6333
-ollama pull bge-m3 && ollama pull qwen2.5:14b
+Docker는 벡터DB **Qdrant 하나만** 띄웁니다(`docker-compose.yml`). 이미지 `qdrant/qdrant:v1.19.0`, 포트 6333(REST)·6334(gRPC), 데이터는 Docker 볼륨 `ktx_qdrant_data`에 저장됩니다.
 
-# 2) 파이썬 가상환경
-python -m venv .venv
-.venv\Scripts\activate                     # Windows
-# source .venv/bin/activate               # macOS / Linux
-pip install -e ".[dev]"                   # 재순위화까지 쓰려면 ".[dev,rerank]"
+```bash
+# docker-compose.yml 이 있는 프로젝트 폴더(KTX)에서 실행
+docker compose up -d                       # 백그라운드 실행 (restart: unless-stopped 라 재부팅 후에도 자동 시작)
+docker compose ps                          # ktx-qdrant 가 running 인지 확인
+curl localhost:6333/collections            # JSON 응답이 오면 정상
+```
 
-# 3) 설정
-copy .env.example .env                    # Windows  (macOS/Linux: cp .env.example .env)
-                                          # 필요 시 모델명 등 수정
+| 작업 | 명령 | 비고 |
+|---|---|---|
+| 상태 확인 | `docker compose ps` | |
+| 로그 보기 | `docker compose logs -f qdrant` | |
+| 중지 | `docker compose stop` | 데이터 유지 |
+| 컨테이너 삭제 | `docker compose down` | 데이터(볼륨)는 유지 |
+| **데이터까지 삭제** | `docker compose down -v` | 색인이 사라지므로 `python scripts/ingest.py` 다시 실행 |
+| 웹 대시보드 | http://localhost:6333/dashboard | 컬렉션·포인트 수 확인 |
 
-# 4) 색인 → 서버
-python scripts/ingest.py                  # Data/raw/*.pdf 색인. --dry-run: 청킹만 (Data/using/chunks.jsonl 검수용)
-uvicorn app.main:app --port 8000          # 문서: http://localhost:8000/docs
+### ③ 모델 받기
+
+```bash
+ollama pull bge-m3                         # 임베딩 (1.2GB, 필수)
+ollama pull qwen2.5:14b                    # LLM (9.0GB). 저사양이면 위 macOS 표 참고해 다른 모델을 받고 .env 수정
+```
+
+Windows에서 Ollama를 WSL에 설치했다면 이 명령은 WSL 터미널에서 실행합니다.
+
+### ④ 파이썬 환경
+
+| | Windows (PowerShell) | macOS / Linux |
+|---|---|---|
+| 가상환경 생성 | `python -m venv .venv` | `python3 -m venv .venv` |
+| 활성화 | `.venv\Scripts\activate` | `source .venv/bin/activate` |
+| 설정 파일 | `copy .env.example .env` | `cp .env.example .env` |
+
+conda를 쓴다면 venv 대신 `conda create -n ktx python=3.11 && conda activate ktx`.
+
+```bash
+pip install -e ".[dev]"                    # 재순위화까지 쓰려면 ".[dev,rerank]" (torch 포함, 수 GB)
+```
+
+`.env`에서 모델명(`LLM_MODEL`), Ollama·Qdrant 주소(`OLLAMA_URL`, `QDRANT_URL`) 등을 바꿀 수 있습니다.
+
+### ⑤ 색인 · ⑥ 실행
+
+```bash
+python scripts/ingest.py                   # Data/raw/*.pdf 색인. --dry-run: 청킹만 (Data/using/chunks.jsonl 검수용)
+uvicorn app.main:app --port 8000           # 문서: http://localhost:8000/docs
+python scripts/ask.py                      # 또는 터미널 대화 모드 (빈 줄/exit로 종료)
 ```
 
 - 색인할 매뉴얼 PDF는 `Data/raw/`에 둡니다. 색인 결과(`Data/using/`)는 git에 올리지 않으므로 **clone 후 반드시 `ingest.py`를 한 번 실행**해야 합니다.
-- `GET /health`로 Qdrant·Ollama 연결과 색인 상태를 확인할 수 있습니다.
+- 다른 PC(예: 저사양 노트북)에서 쓰려면 GPU PC에서 `uvicorn app.main:app --host 0.0.0.0 --port 8000`으로 띄우고 `http://<GPU PC IP>:8000/docs`로 접속합니다. 방화벽에서 8000 포트를 열어야 하며, 인증이 없으므로 신뢰할 수 있는 네트워크에서만 쓰세요.
 
-CLI:
+### 설치 확인
+
+서버를 띄운 뒤 `curl localhost:8000/health`:
+
+```json
+{"llm_model": "qwen2.5:14b", "embed_model": "bge-m3", "indexed_chunks": 157, "qdrant": "ok",
+ "ollama": "ok", "models_ready": {"qwen2.5:14b": true, "bge-m3": true}}
+```
+
+첫 질문 후 `ollama ps`의 `PROCESSOR`가 `100% GPU`면 GPU를 제대로 쓰는 것입니다. `CPU/GPU`로 나뉘어 있으면 VRAM이 부족한 상태라 응답이 크게 느려집니다.
+
+### 문제 해결
+
+| 증상 | 원인 | 해결 |
+|---|---|---|
+| `ingest.py`에서 `Connection refused` (`[Errno 61]` macOS / `[Errno 111]` Linux / `WinError 10061` Windows), 스택에 `qdrant_client` | Qdrant가 안 떠 있음 | Docker Desktop 실행 확인 → 프로젝트 폴더에서 `docker compose up -d` |
+| `Cannot connect to the Docker daemon` | Docker Desktop 미실행 / Linux에서 서비스 중지 | 앱 실행 / `sudo systemctl start docker` |
+| `permission denied ... docker.sock` (Linux) | docker 그룹 미적용 | `sudo usermod -aG docker $USER` 후 재로그인 |
+| `no configuration file provided` | 프로젝트 폴더 밖에서 compose 실행 | `docker-compose.yml`이 있는 폴더로 이동 |
+| 스택에 `ollama`와 `Connection refused` | Ollama 미실행 | macOS: 앱 실행 / Linux: `systemctl start ollama` / Windows: 트레이 아이콘 확인 |
+| `model "..." not found` | 모델 미설치 | `ollama pull <모델명>` (`.env`의 `LLM_MODEL`과 이름이 같아야 함) |
+| `pull model manifest: 412 ... requires a newer version of Ollama` | Ollama 버전이 낮음 | Ollama 재설치(위 설치 명령)로 업데이트 |
+| 응답이 수십 초 이상 걸림 | VRAM 부족으로 CPU 사용 | `ollama ps` 확인 → 더 작은 모델로 교체 ([`Context/models.md`](Context/models.md)) |
+| 포트 6333 또는 8000 충돌 | 다른 프로그램이 사용 중 | 해당 프로그램 종료 또는 포트 변경 후 `.env`의 주소도 수정 |
+
+### CLI
+
 ```bash
-python scripts/ask.py "운행 중 열차에서 화재가 발생하면 차장은 어떻게 조치하나요?"
+python scripts/ask.py                                  # 대화 모드 (후속 질문 가능, 빈 줄/exit로 종료)
+python scripts/ask.py "운행 중 열차에서 화재가 발생하면 차장은 어떻게 조치하나요?"   # 한 번만 질문
 python scripts/ask.py --retrieve-only --mode bm25 "PSD 인터록 무시"
 python scripts/eval.py [--generate] [--rerank] [--model qwen2.5:14b] [--no-select]
-python scripts/eval_confusion.py [--repeat 2] [--no-select]
+python scripts/eval_confusion.py [--repeat 2] [--model qwen2.5:14b] [--no-select]
 pytest
 ```
+
+`--no-select`는 근거 선택 단계의 효과를 재는 용도로만 씁니다. 모델 비교는 항상 근거 선택을 켠 기본 구성으로 합니다.
 
 ## API
 

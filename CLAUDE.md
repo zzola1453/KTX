@@ -28,7 +28,7 @@ python scripts/ingest.py               # Data/raw 전체 색인 (Qdrant + BM25 +
 python scripts/ingest.py --dry-run     # 청킹만 (Ollama·Qdrant 불필요, 청크 검수용)
 python scripts/ingest.py --no-figures  # 그림 추출 생략
 
-uvicorn app.main:app --port 8000       # http://localhost:8000/docs
+uvicorn app.main:app --port 8000       # 채팅 UI http://localhost:8000/ , API 문서 /docs
 
 python scripts/ask.py "질문"                               # 검색 + 생성
 python scripts/ask.py --retrieve-only --mode bm25 "질문"   # mode: hybrid|dense|bm25
@@ -65,6 +65,13 @@ pytest tests/test_chunker.py::test_이름          # 단일 테스트
 - **서비스 조립은 `app/deps.py` 한 곳.** API·CLI·평가 스크립트가 모두 `build_service` / `build_retriever`를 쓴다. 새 컴포넌트는 여기에 연결한다. 재색인 후에는 `reset_service()`가 BM25 인덱스를 다시 읽는다(세션 이력도 초기화됨).
 - **세션은 인메모리**(`SessionStore`, 최근 4턴). 서버 재시작 시 사라진다.
 - **에러코드 경로는 스텁 상태.** 라우터·스키마·Qdrant 필터·테스트는 준비돼 있으나 `load_error_code_table`(`app/ingest/error_codes.py`)이 미구현이라 CSV/XLSX는 건너뛴다. 구현 시 행마다 `doc_type="error_code"` 청크를 만들면 `route(has_error_code_docs=True)`가 정확 매칭 필터를 건다.
+
+### 웹 UI (`app/static/`, 코레일챗 / ko-chat)
+
+빌드 도구·외부 CDN 없는 순수 HTML/CSS/JS(사내망 대비). `GET /`가 `index.html`을 주고, `/chat/stream` SSE를 `fetch`로 직접 파싱한다(EventSource는 POST 불가).
+- 대화 목록은 브라우저 localStorage(`ko-chat:v1`), 대화 맥락은 서버 세션(`session_id`)에 있다. 서버를 재시작하면 목록은 남지만 맥락은 끊긴다.
+- 답변의 `[n]` 칩은 `Source.ref`로 출처 카드와 연결된다. 출처 카드는 `/files/<원본>#page=N`으로 원문 PDF 쪽을 연다(`/files`는 `Data/raw` 정적 마운트).
+- `found=false`면 '찾을 수 없음' 박스로 표시한다. 마크다운은 `app.js`의 `renderMarkdown`이 번호/글머리 목록·굵게·`※` 주의 문구만 처리한다.
 
 ### 색인 경로 (`app/ingest/pipeline.py`)
 

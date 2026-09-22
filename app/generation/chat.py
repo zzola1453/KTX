@@ -44,10 +44,14 @@ def cited_hits(answer: str, hits: list[tuple[Chunk, float]]) -> list[tuple[Chunk
     return picked or hits
 
 
-def to_sources(hits: list[tuple[Chunk, float]]) -> list[Source]:
+def to_sources(cited: list[tuple[Chunk, float]], hits: list[tuple[Chunk, float]]) -> list[Source]:
+    """cited를 응답용 Source로 바꾼다. ref는 hits 안의 위치(= 답변의 [n] 번호)."""
+    refs = {c.chunk_id: i for i, (c, _) in enumerate(hits, 1)}
     return [
         Source(
+            ref=refs[c.chunk_id],
             chunk_id=c.chunk_id,
+            source_file=c.source_file,
             section_no=c.section_no,
             section_title=c.section_title,
             section_path=c.section_path,
@@ -58,7 +62,7 @@ def to_sources(hits: list[tuple[Chunk, float]]) -> list[Source]:
             score=round(s, 4),
             snippet=c.text[:200],
         )
-        for c, s in hits
+        for c, s in cited
     ]
 
 

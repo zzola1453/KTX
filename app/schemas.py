@@ -43,7 +43,9 @@ class ErrorCodeRecord(BaseModel):
 
 
 class Source(BaseModel):
+    ref: int = Field(description="답변 본문의 [n] 인용 번호")
     chunk_id: str
+    source_file: str
     section_no: str | None
     section_title: str | None
     section_path: str

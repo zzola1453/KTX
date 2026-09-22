@@ -52,6 +52,7 @@ def test_chat_returns_only_cited_sources(client_with):
     body = r.json()
     assert body["found"] is True
     assert [s["section_no"] for s in body["sources"]] == ["2.3.4.2"]
+    assert body["sources"][0]["ref"] == 2  # 답변의 [2]와 같은 번호
     assert body["route"] == "manual" and body["session_id"]
 
 
@@ -80,3 +81,10 @@ def test_stream_events(client_with):
 def test_validation(client_with):
     c = client_with("x")
     assert c.post("/chat", json={"question": ""}).status_code == 422
+
+
+def test_index_serves_ui(client_with):
+    c = client_with("x")
+    r = c.get("/")
+    assert r.status_code == 200 and "코레일챗" in r.text
+    assert c.get("/static/app.js").status_code == 200

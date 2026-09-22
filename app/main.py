@@ -2,9 +2,12 @@
 
 import json
 import logging
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from sse_starlette.sse import EventSourceResponse
 
 from app.config import get_settings
@@ -17,7 +20,17 @@ from app.schemas import ChatRequest, ChatResponse, IngestResponse
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
-app = FastAPI(title="KTX 설비 긴급 보수 지원 챗봇 (MVP)", version="0.1.0")
+app = FastAPI(title="코레일챗 (ko-chat) API", version="0.1.0")
+
+STATIC_DIR = Path(__file__).parent / "static"
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+# 출처 카드의 "원문 보기" 링크용 (브라우저 PDF 뷰어가 #page=N 을 처리)
+app.mount("/files", StaticFiles(directory=get_settings().raw_dir, check_dir=False), name="files")
+
+
+@app.get("/", include_in_schema=False)
+def index() -> FileResponse:
+    return FileResponse(STATIC_DIR / "index.html")
 
 
 @app.get("/health")
@@ -57,7 +70,7 @@ async def chat(req: ChatRequest) -> ChatResponse:
     return ChatResponse(
         answer=answer,
         found=is_found(answer),
-        sources=to_sources(cited_hits(answer, hits)),
+        sources=to_sources(cited_hits(answer, hits), hits),
         session_id=sid,
         route=rt.kind,
         model=svc.llm.model,
@@ -77,7 +90,7 @@ async def chat_stream(req: ChatRequest) -> EventSourceResponse:
             buf.append(tok)
             yield {"event": "token", "data": tok}
         answer = "".join(buf)
-        payload = {"found": is_found(answer), "sources": [s.model_dump() for s in to_sources(cited_hits(answer, hits))]}
+        payload = {"found": is_found(answer), "sources": [s.model_dump() for s in to_sources(cited_hits(answer, hits), hits)]}
         yield {"event": "sources", "data": json.dumps(payload, ensure_ascii=False)}
 
     return EventSourceResponse(events())
