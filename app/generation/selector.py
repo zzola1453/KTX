@@ -46,11 +46,14 @@ def format_candidates(chunks: list[Chunk]) -> str:
 class EvidenceSelector:
     def __init__(self, llm: LLM):
         self.llm = llm
+        # fail-open 이라 실패가 답변에 드러나지 않는다. 모델 비교 평가에서 이 횟수를 함께 본다.
+        self.stats = {"calls": 0, "parse_fail": 0, "empty": 0}
 
     def select(self, question: str, hits: list[tuple[Chunk, float]]) -> list[tuple[Chunk, float]]:
         """고른 근거만 반환. 선택 실패·빈 선택이면 원래 hits를 그대로 돌려준다(답변 단계에서 판단)."""
         if len(hits) <= 1:
             return hits
+        self.stats["calls"] += 1
         messages = [
             {"role": "system", "content": SELECT_PROMPT},
             {"role": "user", "content": f"질문: {question}\n\n후보:\n{format_candidates([c for c, _ in hits])}"},
@@ -59,6 +62,7 @@ class EvidenceSelector:
             ids = json.loads(self.llm.chat(messages, format=SCHEMA)).get("ids", [])
         except (json.JSONDecodeError, AttributeError, TypeError) as e:
             log.warning("근거 선택 실패, 전체 근거 사용: %s", e)
+            self.stats["parse_fail"] += 1
             return hits
         picked, seen = [], set()
         for i in ids:
@@ -70,4 +74,7 @@ class EvidenceSelector:
         for h in hits:
             if h[0].section_no in secs and h not in picked:
                 picked.append(h)
-        return picked[: MAX_SELECT + 1] or hits
+        if not picked:
+            self.stats["empty"] += 1
+            return hits
+        return picked[: MAX_SELECT + 1]

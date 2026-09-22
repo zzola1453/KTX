@@ -43,6 +43,16 @@ def test_falls_back_to_all_hits_on_bad_or_empty_output():
     assert EvidenceSelector(ScriptedLLM(json.dumps({"ids": []}))).select("q", HITS) == HITS
 
 
+def test_counts_fallbacks_for_eval():
+    bad, empty, ok = (EvidenceSelector(ScriptedLLM(r)) for r in ("not json", json.dumps({"ids": [99]}), json.dumps({"ids": [1]})))
+    for sel in (bad, empty, ok):
+        sel.select("q", HITS)
+        sel.select("q", HITS[:1])  # 후보 1개면 LLM을 부르지 않아 집계하지 않음
+    assert bad.stats == {"calls": 1, "parse_fail": 1, "empty": 0}
+    assert empty.stats == {"calls": 1, "parse_fail": 0, "empty": 1}
+    assert ok.stats == {"calls": 1, "parse_fail": 0, "empty": 0}
+
+
 def test_service_passes_only_selected_evidence_to_answer():
     class Retr:
         def retrieve(self, *a, **k):

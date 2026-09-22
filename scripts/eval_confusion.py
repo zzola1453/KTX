@@ -70,6 +70,8 @@ def main() -> None:
         }
     lat = sorted(r["latency_s"] for r in rows)
     summary["latency_median_s"] = lat[len(lat) // 2]
+    if svc.selector is not None:
+        summary["select_stats"] = dict(svc.selector.stats)
     print(json.dumps(summary, ensure_ascii=False, indent=1))
 
     out = ROOT / "eval" / "results"

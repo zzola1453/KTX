@@ -118,6 +118,8 @@ def main() -> None:
         report["generation"] = eval_generation(items, svc)
         report["generation"]["model"] = svc.llm.model
         report["generation"]["select"] = svc.selector is not None
+        if svc.selector is not None:
+            report["generation"]["select_stats"] = dict(svc.selector.stats)
         g = report["generation"]
         print({k: v for k, v in g.items() if k != "rows"})
 
