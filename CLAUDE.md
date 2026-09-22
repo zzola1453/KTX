@@ -35,7 +35,7 @@ python scripts/ask.py --retrieve-only --mode bm25 "질문"   # mode: hybrid|dens
 
 python scripts/eval.py                          # 검색만 (dense/bm25/hybrid 비교)
 python scripts/eval.py --generate               # + 생성 평가 (50문항, 수 분 소요)
-python scripts/eval.py --generate --model qwen3:14b   # 모델 비교는 항상 근거 선택 포함 (--no-select 쓰지 않음)
+python scripts/eval.py --generate --model qwen3.5:9b  # 모델 비교는 항상 근거 선택 포함 (--no-select 쓰지 않음)
 python scripts/eval_confusion.py --repeat 2     # 섹션 혼동 평가
 python scripts/eval_confusion.py --no-select --label baseline
 

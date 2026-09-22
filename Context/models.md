@@ -13,7 +13,8 @@
 | 용도 | 모델 | 파라미터 | 양자화 | 파일 크기 | 최대 컨텍스트 | 라이선스 | 설정 위치 |
 |---|---|---|---|---|---|---|---|
 | LLM (기본) | `qwen2.5:14b` | 14.8B | Q4_K_M | 8.99GB | 32,768 | Apache 2.0 | `LLM_MODEL` |
-| LLM (대안) | `qwen3:14b` | 14.8B | Q4_K_M | 9.28GB | 40,960 | Apache 2.0 | `LLM_MODEL` |
+| LLM (후보) | `qwen3.5:9b` | 9.7B | Q4_K_M | 약 6.6GB | 262,144 | Apache 2.0 | `LLM_MODEL` |
+| ~~LLM (제외)~~ | `qwen3:14b` | 14.8B | Q4_K_M | 9.28GB | 40,960 | Apache 2.0 | 2026-09-22 후보 제외 (근거 선택 포함 시 섹션 혼동 증가) |
 | 임베딩 | `bge-m3` | 567M | F16 | 1.16GB | 8,192 | MIT | `EMBED_MODEL` |
 | 재순위화 (선택) | `BAAI/bge-reranker-v2-m3` | — | — | — | — | — | `RERANK_MODEL`, Ollama가 아닌 sentence-transformers로 로드. 평가에서는 미사용 |
 
@@ -22,10 +23,11 @@
 | 모델 | 레이어 | 은닉 차원 | 어텐션 헤드 (KV 헤드) | 기능 |
 |---|---|---|---|---|
 | `qwen2.5:14b` | 48 | 5120 | 40 (8) | completion, tools |
-| `qwen3:14b` | 40 | 5120 | 40 (8) | completion, tools, thinking |
+| `qwen3.5:9b` | 32 (+비전 27) | — | — | completion, vision, tools, thinking |
+| `qwen3:14b` (제외) | 40 | 5120 | 40 (8) | completion, tools, thinking |
 | `bge-m3` | 24 | 1024 (= 임베딩 차원) | 16 | embedding |
 
-`qwen3:14b`는 thinking 모델이라 `app/generation/llm.py`가 `think=False`로 추론 토큰 출력을 끈다.
+`qwen3.5:9b`, `qwen3:14b`는 thinking 모델이라 `app/generation/llm.py`가 `think=False`로 추론 토큰 출력을 끈다(`qwen3`로 시작하는 이름 규칙).
 
 ## 2. 프로젝트 설정에서의 실측 자원 사용량
 
@@ -34,7 +36,8 @@
 | 조합 | LLM 적재 크기 | bge-m3 적재 크기 | GPU 적재율 | GPU 전체 사용량 (nvidia-smi) | 생성 속도 |
 |---|---|---|---|---|---|
 | `qwen2.5:14b` + `bge-m3` | 10.86GB | 1.21GB | 100% GPU | 12,591 MiB / 16,376 MiB | 약 66 tok/s |
-| `qwen3:14b` + `bge-m3` | 10.81GB | 1.21GB | 100% GPU | 12,414 MiB / 16,376 MiB | 약 67 tok/s |
+| `qwen3.5:9b` + `bge-m3` | 8.82GB | 1.21GB | 100% GPU | — | 미측정 |
+| `qwen3:14b` + `bge-m3` (제외) | 10.81GB | 1.21GB | 100% GPU | 12,414 MiB / 16,376 MiB | 약 67 tok/s |
 
 - 파일 크기(9GB)보다 적재 크기(10.9GB)가 큰 것은 **KV 캐시**(컨텍스트 8192 토큰분) 때문이다. `num_ctx`를 늘리면 이 값이 비례해서 커진다.
 - 16GB 카드 기준 여유는 약 3.7GB다. 14b를 쓰면서 `num_ctx`를 32K까지 올리면 부족해질 수 있다.
@@ -58,7 +61,7 @@
 | `qwen2.5:7b` | 4.7GB | 약 6.5GB | 8GB | 한국어 품질·인용 형식 준수 저하 예상 |
 | `qwen2.5:3b` | 1.9GB | 약 3.5GB | 4~6GB | 근거 선택(JSON 출력) 신뢰도가 낮을 가능성이 큼 |
 
-### qwen3 (대안 계열)
+### qwen3 (제외됨, 참고용)
 
 | 태그 | 파일 크기 | 최대 컨텍스트 |
 |---|---|---|
@@ -80,8 +83,10 @@
 
 ```bash
 python scripts/eval.py --generate --model <모델>
-python scripts/eval_confusion.py --repeat 2
+python scripts/eval_confusion.py --repeat 2 --model <모델>
 ```
+
+모델 비교는 항상 근거 선택을 켠 기본 구성으로 한다(`--no-select` 쓰지 않음). 결과의 `select_stats`에서 근거 선택 실패(`parse_fail`) 횟수도 함께 본다.
 
 평가 결과 수치는 `Context/MVP_performance.md`와 `README.md` 참고.
 
