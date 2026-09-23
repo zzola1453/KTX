@@ -38,7 +38,7 @@
       <button class="icon-btn only-mobile" id="openSidebar" aria-label="사이드바 열기">
         <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
       </button>
-      <div class="topbar-title">코레일챗 <span class="model" id="modelName"></span></div>
+      <div class="topbar-title">코레일챗 <span class="tagline">사내 설비 지원 AI</span></div>
       <button class="icon-btn only-mobile" id="newChatTop" aria-label="새 채팅">
         <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
       </button>
@@ -58,6 +58,17 @@
     </div>
   </main>
 </div>
+
+<dialog class="modal" id="confirmModal" aria-labelledby="confirmTitle">
+  <form method="dialog" class="modal-box">
+    <h2 id="confirmTitle">대화를 삭제할까요?</h2>
+    <p id="confirmBody">이 브라우저에서만 지워지며, 되돌릴 수 없습니다.</p>
+    <div class="modal-actions">
+      <button type="submit" value="cancel">취소</button>
+      <button type="submit" value="ok" class="danger" id="confirmOk">삭제</button>
+    </div>
+  </form>
+</dialog>
 
 <template id="emptyTpl">
   <div class="empty">

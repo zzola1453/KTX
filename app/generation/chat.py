@@ -5,7 +5,7 @@ from collections import deque
 from collections.abc import Iterator
 
 from app.generation.llm import LLM
-from app.generation.prompts import NOT_FOUND, SYSTEM_PROMPT, build_user_prompt
+from app.generation.prompts import META_ANSWER, NOT_FOUND, SYSTEM_PROMPT, build_user_prompt
 from app.retrieval.hybrid import HybridRetriever
 from app.retrieval.router import route
 from app.schemas import Chunk, Source
@@ -84,6 +84,10 @@ class ChatService:
         sid = session_id or uuid.uuid4().hex
         history = self.sessions.get(sid)
         rt = route(question, org)
+        if rt.kind == "meta":
+            # 챗봇 자신에 대한 질문은 검색·생성을 건너뛴다. 세션 이력에도 남기지 않는다.
+            # (_search_query가 직전 질문을 검색어에 붙이므로 다음 질문의 검색어가 오염된다)
+            return sid, rt, [], []
         hits = self.retriever.retrieve(self._search_query(question, history), rt, top_k)
         if self.selector is not None:
             hits = self.selector.select(question, hits)
@@ -96,6 +100,8 @@ class ChatService:
 
     def answer(self, question: str, session_id: str | None = None, top_k: int | None = None, org: str | None = None):
         sid, rt, hits, messages = self.prepare(question, session_id, top_k, org)
+        if rt.kind == "meta":
+            return sid, rt, [], META_ANSWER
         text = self.llm.chat(messages)
         self.sessions.append(sid, question, text)
         return sid, rt, hits, text
@@ -104,6 +110,8 @@ class ChatService:
         self, question: str, session_id: str | None = None, top_k: int | None = None, org: str | None = None
     ) -> tuple[str, object, list, Iterator[str]]:
         sid, rt, hits, messages = self.prepare(question, session_id, top_k, org)
+        if rt.kind == "meta":
+            return sid, rt, [], iter([META_ANSWER])
 
         def gen() -> Iterator[str]:
             buf = []

@@ -209,9 +209,30 @@ function openConv(id) {
   closeNav();
 }
 
-function deleteConv(id) {
+// 사이트 디자인에 맞춘 확인 대화상자. <dialog method="dialog">라 누른 버튼의 value가
+// returnValue로 들어오고, Esc로 닫으면 빈 문자열이 되므로 '취소'와 같게 처리된다.
+function askConfirm({ title, body, okText }) {
+  const dlg = $("#confirmModal");
+  if (typeof dlg?.showModal !== "function") return Promise.resolve(confirm(`${title}\n\n${body}`));
+  $("#confirmTitle", dlg).textContent = title;
+  $("#confirmBody", dlg).textContent = body;
+  $("#confirmOk", dlg).textContent = okText;
+  dlg.returnValue = "";
+  return new Promise((resolve) => {
+    dlg.addEventListener("close", () => resolve(dlg.returnValue === "ok"), { once: true });
+    dlg.showModal();
+  });
+}
+
+async function deleteConv(id) {
   if (state.ctrl && id === state.currentId) return;
-  if (!confirm("이 대화를 삭제할까요?")) return;
+  // 대화는 이 브라우저의 localStorage에만 있다. 어디서 지워지는지 문구로 알린다.
+  const ok = await askConfirm({
+    title: "대화를 삭제할까요?",
+    body: "이 브라우저에서만 지워지며, 되돌릴 수 없습니다.",
+    okText: "삭제",
+  });
+  if (!ok) return;
   state.convs = state.convs.filter((c) => c.id !== id);
   if (state.currentId === id) state.currentId = null;
   store.save();
@@ -287,7 +308,6 @@ async function send(question) {
       if (ev.event === "meta") {
         const d = JSON.parse(ev.data);
         conv.sessionId = d.session_id;
-        setModel(d.model);
       } else if (ev.event === "token") {
         bot.content += ev.data;
         if (!frame) frame = requestAnimationFrame(() => { frame = 0; updateBot(bot); });
@@ -433,17 +453,14 @@ $("#themeToggle").addEventListener("click", () => {
 });
 
 // ── 서버 상태 ─────────────────────────────────────
-function setModel(name) { $("#modelName").textContent = name || ""; }
-
 async function checkHealth() {
   const box = $("#status");
   const text = $(".status-text", box);
   try {
     const h = await (await fetch("/health")).json();
-    setModel(h.llm_model);
     const ok = h.qdrant === "ok" && h.ollama === "ok" && Object.values(h.models_ready || {}).every(Boolean);
     box.className = "status " + (ok ? "ok" : "err");
-    if (ok) text.textContent = `${h.llm_model} · 청크 ${h.indexed_chunks ?? 0}개`;
+    if (ok) text.textContent = "매뉴얼 연결됨";
     else if (h.qdrant !== "ok") text.textContent = "Qdrant 연결 안 됨";
     else if (h.ollama !== "ok") text.textContent = "Ollama 연결 안 됨";
     else text.textContent = "모델 미설치: " + Object.keys(h.models_ready).filter((k) => !h.models_ready[k]).join(", ");

@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 import app.main as main
 from app.generation.chat import ChatService
-from app.generation.prompts import NOT_FOUND
+from app.generation.prompts import META_ANSWER, NOT_FOUND
 from app.schemas import Chunk
 
 
@@ -88,3 +88,30 @@ def test_index_serves_ui(client_with):
     r = c.get("/")
     assert r.status_code == 200 and "코레일챗" in r.text
     assert c.get("/static/app.js").status_code == 200
+
+
+def test_meta_question_bypasses_rag(client_with):
+    """메타 질문은 검색·LLM을 거치지 않고 고정 답변을 준다 (출처 없음)."""
+    c = client_with("절대 이 답이 나오면 안 됨 [1]")
+    body = c.post("/chat", json={"question": "너는 어떤 챗봇이야?"}).json()
+    assert body["route"] == "meta"
+    assert body["answer"] == META_ANSWER
+    assert body["found"] is True
+    assert body["sources"] == []  # 가짜 출처가 붙지 않는다
+
+
+def test_meta_question_is_not_kept_in_history(client_with):
+    """메타 질문은 세션 이력에 남지 않아 다음 질문의 검색어를 오염시키지 않는다."""
+    c = client_with("답 [1]")
+    sid = c.post("/chat", json={"question": "첫 질문"}).json()["session_id"]
+    c.post("/chat", json={"question": "너 뭐야?", "session_id": sid})
+    svc = main.get_service()
+    assert [m["content"] for m in svc.sessions.get(sid) if m["role"] == "user"] == ["첫 질문"]
+
+
+def test_meta_stream(client_with):
+    c = client_with("절대 이 답이 나오면 안 됨 [1]")
+    with c.stream("POST", "/chat/stream", json={"question": "뭘 물어볼 수 있어?"}) as r:
+        text = "".join(r.iter_text())
+    assert '"route": "meta"' in text
+    assert "코레일챗" in text and '"sources": []' in text

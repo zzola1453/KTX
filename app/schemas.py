@@ -66,7 +66,10 @@ class ChatRequest(BaseModel):
 
 class ChatResponse(BaseModel):
     answer: str
-    found: bool = Field(description="근거 문서에서 답을 찾았는지 여부. False면 sources는 비어 있다.")
+    found: bool = Field(
+        description="근거 문서에서 답을 찾았는지 여부. False면 sources는 비어 있다. "
+        "True여도 챗봇 자신에 대한 질문(route=meta)은 인용할 근거가 없어 sources가 빈 목록이다."
+    )
     sources: list[Source]
     session_id: str
     route: str

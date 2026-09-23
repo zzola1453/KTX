@@ -46,6 +46,8 @@ def main() -> None:
 
 def print_answer(answer: str, hits) -> None:
     print(answer)
+    if not hits:  # 메타 질문·거절 응답은 출처가 없다
+        return
     print("\n--- 출처 ---")
     for i, (c, s) in enumerate(hits, 1):
         print(f"[{i}] {c.section_path} (p.{c.page_label}, {c.org}) score={s:.4f}")
