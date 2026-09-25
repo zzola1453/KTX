@@ -28,8 +28,19 @@ function inline(s) {
   return esc(s)
     .replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/\[(\d{1,2})\]/g, '<button type="button" class="cite" data-ref="$1" title="근거 $1 보기">$1</button>');
+    .replace(/\[(\d{1,2}(?:\s*[-~,]\s*\d{1,2})*)\]/g, (_, g) => citeNums(g).map(citeChip).join(""));
 }
+
+// [1], [1-2](범위), [1, 2](나열) → [1, 2]. 서버 chat.py의 cite_numbers와 같은 규칙.
+function citeNums(g) {
+  const out = [];
+  for (const part of g.split(",")) {
+    const [a, b = a] = part.replace(/\s/g, "").replace("~", "-").split("-").map(Number);
+    for (let n = a; n <= (b >= a ? b : a); n++) if (!out.includes(n)) out.push(n);
+  }
+  return out;
+}
+const citeChip = (n) => `<button type="button" class="cite" data-ref="${n}" title="근거 ${n} 보기">${n}</button>`;
 
 function renderMarkdown(src) {
   const out = [];
@@ -112,7 +123,8 @@ function botInner(m) {
     </div>`;
   }
   if (!m.pending && m.content) {
-    html += `<div class="actions"><button type="button" class="icon-btn copy" title="답변 복사" aria-label="답변 복사">${ICON.copy}</button></div>`;
+    const took = m.elapsed != null ? `<span class="elapsed" title="질문을 보낸 뒤 답변이 끝날 때까지">${m.elapsed.toFixed(1)}초</span>` : "";
+    html += `<div class="actions"><button type="button" class="icon-btn copy" title="답변 복사" aria-label="답변 복사">${ICON.copy}</button>${took}</div>`;
   }
   return html;
 }
@@ -294,6 +306,7 @@ async function send(question) {
 
   state.ctrl = new AbortController();
   setBusy(true);
+  const t0 = performance.now();
   let frame = 0;
   let gotSources = false;
   try {
@@ -325,6 +338,7 @@ async function send(question) {
   } finally {
     cancelAnimationFrame(frame);
     bot.pending = false;
+    bot.elapsed = (performance.now() - t0) / 1000;
     if (!bot.content && bot.error) bot.found = true; // 오류는 '찾을 수 없음' 박스로 표시하지 않음
     state.ctrl = null;
     conv.updatedAt = Date.now();
@@ -458,10 +472,11 @@ async function checkHealth() {
   const text = $(".status-text", box);
   try {
     const h = await (await fetch("/health")).json();
-    const ok = h.qdrant === "ok" && h.ollama === "ok" && Object.values(h.models_ready || {}).every(Boolean);
+    const ok = h.qdrant === "ok" && h.ollama === "ok" && h.indexed_chunks > 0 && Object.values(h.models_ready || {}).every(Boolean);
     box.className = "status " + (ok ? "ok" : "err");
     if (ok) text.textContent = "매뉴얼 연결됨";
     else if (h.qdrant !== "ok") text.textContent = "Qdrant 연결 안 됨";
+    else if (!h.indexed_chunks) text.textContent = "색인 없음 (ingest 필요)";
     else if (h.ollama !== "ok") text.textContent = "Ollama 연결 안 됨";
     else text.textContent = "모델 미설치: " + Object.keys(h.models_ready).filter((k) => !h.models_ready[k]).join(", ");
     box.title = JSON.stringify(h, null, 2);

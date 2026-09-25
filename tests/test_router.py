@@ -41,6 +41,11 @@ def test_filters():
         "뭘 물어볼 수 있어?",
         "이 시스템 사용법 알려줘",
         "너 기능이 뭐니",
+        "안녕",
+        "안녕하세요!",
+        "hi",
+        "고마워요",
+        "감사합니다~",
     ],
 )
 def test_meta_route(q):
@@ -56,7 +61,46 @@ def test_meta_route(q):
         "기관사가 할 수 있는 조치는?",      # '할 수 있' 의도지만 도메인 어휘 있음
         "승강장 안전문 정체 확인 방법",
         "화재 시 너무 연기가 심하면?",      # '너무'의 '너'
+        "안녕하세요, 전동차 문이 안 닫혀요",  # 인사 뒤에 질문이 붙음
     ],
 )
 def test_meta_route_does_not_swallow_manual(q):
     assert route(q).kind != "meta"
+
+
+@pytest.mark.parametrize(
+    "q, org",
+    [
+        ("그럼 서울교통공사는?", "서울교통공사"),
+        ("코레일 PSD 고장 절차", "한국철도공사"),
+        ("열차 화재 시 조치", None),
+        ("코레일과 서울교통공사 차이는?", None),  # 비교 질문은 한쪽으로 기울이지 않는다
+    ],
+)
+def test_org_hint(q, org):
+    assert route(q).org_hint == org
+
+
+def test_prefer_org_pushes_other_org_back():
+    from app.retrieval.hybrid import prefer_org
+    from app.schemas import Chunk
+
+    def c(i, org):
+        return (Chunk(chunk_id=str(i), doc_id="d", source_file="d.pdf", page_start=1, page_end=1, org=org, text="t"), 0.0)
+
+    hits = [c(1, "한국철도공사"), c(2, "공통"), c(3, "서울교통공사"), c(4, "한국철도공사")]
+    assert [h[0].chunk_id for h in prefer_org(hits, "서울교통공사")] == ["2", "3", "1", "4"]
+
+
+@pytest.mark.parametrize(
+    "q, kind",
+    [
+        ("설비가 고장났을 때 어떻게 대처해?", "clarify"),
+        ("장비가 이상해요", "clarify"),
+        ("출입문이 고장나면?", "manual"),
+        ("맨 앞 운전실이 고장나면 뒤 운전실에서 운전해도 돼?", "manual"),
+        ("역장은 풍속이 몇 m/s 이상이면 관제사에게 보고해야 해?", "manual"),  # 以上이지 異常이 아님
+    ],
+)
+def test_vague_questions_are_clarified(q, kind):
+    assert route(q).kind == kind

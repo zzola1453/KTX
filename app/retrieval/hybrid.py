@@ -19,6 +19,16 @@ def rrf_fuse(
     return sorted(((by_id[cid], s) for cid, s in scores.items()), key=lambda x: x[1], reverse=True)
 
 
+def prefer_org(hits: list[tuple[Chunk, float]], org: str) -> list[tuple[Chunk, float]]:
+    """질문이 지목하지 않은 기관의 섹션을 뒤로 민다 (나머지는 원래 순위 유지).
+
+    후속 질문 "그럼 서울교통공사는?"은 직전 질문("코레일 절차는?")이 검색어에 붙어 한국철도공사 섹션만 상위에 오른다.
+    근거 선택 단계는 올라온 후보 안에서만 고르므로, 기관 구분은 검색 단계에서 해야 한다.
+    지목한 기관 섹션을 맨 앞으로 끌어올리면 주제와 무관한 그 기관 섹션까지 올라와서(검증함) 밀어내기만 한다.
+    """
+    return sorted(hits, key=lambda h: h[0].org not in (org, "공통"))
+
+
 class HybridRetriever:
     def __init__(self, embedder: Embedder, store: VectorStore, bm25: BM25Index | None, reranker=None):
         self.embedder = embedder
@@ -45,4 +55,6 @@ class HybridRetriever:
 
         if self.reranker is not None:
             fused = self.reranker.rerank(query, fused[:n])
+        if rt.org_hint:
+            fused = prefer_org(fused, rt.org_hint)
         return fused[:top_k]

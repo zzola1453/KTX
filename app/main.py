@@ -2,9 +2,11 @@
 
 import json
 import logging
+import threading
+from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -20,7 +22,30 @@ from app.schemas import ChatRequest, ChatResponse, IngestResponse
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
-app = FastAPI(title="코레일챗 (ko-chat) API", version="0.1.0")
+log = logging.getLogger(__name__)
+
+
+def _warm_up() -> None:
+    """임베딩·LLM 모델을 미리 메모리에 올려 첫 질문이 모델 로딩을 기다리지 않게 한다."""
+    try:
+        svc = get_service()
+        svc.retriever.embedder.embed_one("준비")
+        # options(num_ctx)가 실제 질문과 달라야 할 이유가 없다. 다르면 첫 질문에서 모델을 다시 로드한다.
+        svc.llm.client.generate(
+            model=svc.llm.model, prompt="", options=svc.llm.options, keep_alive=svc.llm.keep_alive
+        )
+        log.info("모델 준비 완료: %s", svc.llm.model)
+    except Exception as e:  # noqa: BLE001 — Ollama가 아직 안 떠 있어도 서버는 뜬다
+        log.warning("모델 미리 올리기 실패 (첫 질문이 느릴 수 있음): %s", e)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    threading.Thread(target=_warm_up, daemon=True).start()
+    yield
+
+
+app = FastAPI(title="코레일챗 (ko-chat) API", version="0.1.0", lifespan=lifespan)
 
 STATIC_DIR = Path(__file__).parent / "static"
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
@@ -54,7 +79,10 @@ def health() -> dict:
 
 
 @app.post("/ingest", response_model=IngestResponse)
-async def ingest() -> IngestResponse:
+async def ingest(request: Request) -> IngestResponse:
+    # 재색인은 컬렉션을 지우고 다시 만들어 그동안 모든 사용자의 검색이 멈춘다. 서버 PC에서만 허용한다.
+    if request.client is None or request.client.host not in ("127.0.0.1", "::1", "localhost"):
+        raise HTTPException(403, "재색인은 서버 PC에서만 실행할 수 있습니다.")
     try:
         res = await run_in_threadpool(pipeline.run)
     except RuntimeError as e:

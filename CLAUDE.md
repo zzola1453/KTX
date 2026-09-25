@@ -43,16 +43,21 @@ pytest
 pytest tests/test_chunker.py::test_이름          # 단일 테스트
 ```
 
-평가 결과는 `eval/results/`에 타임스탬프 JSON(+ `eval.py`는 Markdown도)으로 저장된다.
+출처 정확성은 `citation_acc`(하나라도 맞으면 통과)보다 `citation_precise`(표시되는 출처 전부가 정답)와 `no_cite_marks_rate`로 본다. 평가 결과는 `eval/results/`에 타임스탬프 JSON(+ `eval.py`는 Markdown도)으로 저장된다.
 
 ## 아키텍처
 
 ### 질의 경로 (`ChatService.prepare` → `app/generation/chat.py`)
 
 ```
-질문 → route()          에러코드 정규식 감지 → Route(kind, dense/sparse 가중치, Qdrant 필터 conditions)
-     → _search_query()  직전 사용자 질문을 붙여 후속 질문("그럼 서울교통공사는?")도 검색되게 함
+질문 → route()          에러코드 정규식 감지 → Route(kind, dense/sparse 가중치, Qdrant 필터 conditions, org_hint)
+                        인사·감사·챗봇 자체 질문은 kind="meta" → 검색·LLM 없이 prompts.meta_answer() 고정 답변
+                        일반어(설비·고장)만 있고 구체 설비 어휘가 없으면 kind="clarify" → CLARIFY_ANSWER로 되묻고 세션에 남김
+                        (VAGUE_RE/SPECIFIC_RE를 고치면 평가 질문이 clarify로 빠지지 않는지 확인할 것)
+     → _search_query()  후속 질문("그럼…"으로 시작하거나 DOMAIN_RE 설비 어휘가 없음)일 때만 직전 사용자 질문을 붙임.
+                        새 주제에 붙이면 직전 주제 섹션이 섞인다. 후속 질문이면 답변 프롬프트에도 "(앞 질문: …)"을 적는다(7b가 이력만으론 못 이음)
      → HybridRetriever  dense(Qdrant/bge-m3) + BM25(kiwipiepy) → RRF(k=60) → (선택) cross-encoder rerank
+                        → org_hint가 있으면 prefer_org로 다른 기관 섹션만 뒤로 민다(지목 기관을 앞으로 끌면 무관한 섹션이 올라옴)
      → EvidenceSelector LLM이 JSON 스키마로 상위 근거 중 상황·기관·주체가 맞는 것만 최대 3개 선택
      → 프롬프트 조립     SYSTEM_PROMPT + 최근 4턴 이력 + <근거> 블록
      → LLM.chat/stream
@@ -61,9 +66,11 @@ pytest tests/test_chunker.py::test_이름          # 단일 테스트
 ### 설계상 알아둘 점
 
 - **근거 선택(`selector.py`)이 이 프로젝트의 핵심 개선점.** 비슷한 섹션(터널/승강장, 한국철도공사/서울교통공사)을 LLM이 섞어 답하는 문제를 잡는다. 섹션 혼동 통과율 0.64 → 0.93. 실패하거나 빈 선택이면 원래 hits를 그대로 통과시킨다(fail-open). `SELECT_ON=false`로 끌 수 있다.
-- **인용 기반 출처 필터링.** LLM 답변의 `[n]` 표기를 파싱해 실제로 인용된 근거만 `sources`에 넣는다(`cited_hits`). `found` 여부는 답변이 `NOT_FOUND` 상수로 시작하는지로 판정한다(`is_found`). 즉 **`prompts.py`의 규칙 4(인용 표기)와 규칙 2(NOT_FOUND 문구)를 바꾸면 API 응답 계약과 평가 지표가 같이 깨진다.**
+- **인용 기반 출처 필터링.** LLM 답변의 `[n]` 표기(`[1-2]` 범위, `[1, 2]` 나열 포함 — `chat.cite_numbers`와 `app.js`의 `citeNums`를 함께 고칠 것)를 파싱해 실제로 인용된 근거만 `sources`에 넣는다(`cited_hits`). `found` 여부는 답변이 `NOT_FOUND` 상수로 시작하는지로 판정한다(`is_found`). 즉 **`prompts.py`의 규칙 4(인용 표기)와 규칙 2(NOT_FOUND 문구)를 바꾸면 API 응답 계약과 평가 지표가 같이 깨진다.**
 - **서비스 조립은 `app/deps.py` 한 곳.** API·CLI·평가 스크립트가 모두 `build_service` / `build_retriever`를 쓴다. 새 컴포넌트는 여기에 연결한다. 재색인 후에는 `reset_service()`가 BM25 인덱스를 다시 읽는다(세션 이력도 초기화됨).
-- **세션은 인메모리**(`SessionStore`, 최근 4턴). 서버 재시작 시 사라진다.
+- **세션은 인메모리**(`SessionStore`, 최근 4턴, 최대 1000세션 LRU). 서버 재시작 시 사라진다.
+- **VRAM 8GB 환경**: LLM과 bge-m3가 GPU에서 서로 밀어내며 질문마다 재로딩된다. `EMBED_ON_CPU=true` + `LLM_MODEL=qwen2.5:7b`. `KEEP_ALIVE`(기본 24h)와 서버 시작 시 `_warm_up`이 모델을 미리 올린다(warm-up의 `num_ctx`가 질문과 다르면 첫 질문에서 재로딩됨).
+- **`/ingest`는 localhost만 허용**(사내망 배포 시 재색인 중 전체 검색 중단 방지). Windows 서버는 `scripts/start.ps1`로 실행.
 - **에러코드 경로는 스텁 상태.** 라우터·스키마·Qdrant 필터·테스트는 준비돼 있으나 `load_error_code_table`(`app/ingest/error_codes.py`)이 미구현이라 CSV/XLSX는 건너뛴다. 구현 시 행마다 `doc_type="error_code"` 청크를 만들면 `route(has_error_code_docs=True)`가 정확 매칭 필터를 건다.
 
 ### 웹 UI (`app/static/`, 코레일챗 / ko-chat)
@@ -87,7 +94,7 @@ pytest tests/test_chunker.py::test_이름          # 단일 테스트
 
 ## 설정
 
-모든 설정은 `.env`(`.env.example` 참고) → `app/config.py`의 pydantic `Settings`. 경로 기본값은 프로젝트 루트 기준이며 `get_settings()`는 `lru_cache`라 테스트에서 바꾸려면 캐시를 지워야 한다.
+모든 설정은 `.env`(`.env.example` 참고) → `app/config.py`의 pydantic `Settings`. 서비스 주소는 `localhost`가 아니라 `127.0.0.1`로 둔다(Windows에서 연결마다 IPv6 시도로 약 2초 지연 — 답변 5초→2초 차이). 경로 기본값은 프로젝트 루트 기준이며 `get_settings()`는 `lru_cache`라 테스트에서 바꾸려면 캐시를 지워야 한다.
 
 ## 생성물 (git 미추적)
 
