@@ -38,6 +38,7 @@ python scripts/eval.py --generate               # + 생성 평가 (50문항, 수
 python scripts/eval.py --generate --model qwen3.5:9b  # 모델 비교는 항상 근거 선택 포함 (--no-select 쓰지 않음)
 python scripts/eval_confusion.py --repeat 2     # 섹션 혼동 평가
 python scripts/eval_confusion.py --no-select --label baseline
+python scripts/bench_models.py --models qwen3.5:9b,gemma4:12b  # 모델 가성비 비교 (품질·VRAM·지연, 근거 선택 ON 고정)
 
 pytest
 pytest tests/test_chunker.py::test_이름          # 단일 테스트
@@ -96,4 +97,4 @@ pytest tests/test_chunker.py::test_이름          # 단일 테스트
 ## 평가 데이터 형식
 
 - `eval/qa_golden.jsonl`: `{id, question, gold: [섹션번호], keywords}` — `gold`가 빈 배열이면 문서 밖 질문(거절해야 정답).
-- `eval/qa_confusion.jsonl`: `{id, split: dev|holdout, question, gold, must, forbid, note}` — `must` 포함 + `forbid` 미포함 + 인용 섹션이 모두 `gold` 안일 때만 통과.
+- `eval/qa_confusion.jsonl`: `{id, split: dev|holdout, question, gold, must, forbid, note}` — `must` 포함(`"바깥|밖"`처럼 `|`로 동의어 허용) + `forbid` 미포함 + 인용 섹션이 모두 `gold` 안일 때만 통과.

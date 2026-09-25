@@ -4,7 +4,7 @@
 
 통과 조건 (모두 만족):
   found        : "찾을 수 없음"이 아님
-  must         : 정답 섹션의 핵심 표현이 답변에 있음
+  must         : 정답 섹션의 핵심 표현이 답변에 있음 ("바깥|밖"처럼 |로 같은 뜻의 표현을 허용)
   forbid       : 혼동 섹션에만 있는 표현이 답변에 없음
   cite_precise : 답변이 인용한 섹션이 모두 gold 안에 있음
 dev = 튜닝에 쓴 알려진 오답, holdout = 튜닝에 쓰지 않은 문항
@@ -29,7 +29,7 @@ def judge(it: dict, answer: str, hits) -> dict:
     cited = [c.section_no for c, _ in cited_hits(answer, hits)]
     r = {
         "found": is_found(answer),
-        "must": all(w in answer for w in it["must"]),
+        "must": all(any(alt in answer for alt in w.split("|")) for w in it["must"]),
         "forbid": not any(w in answer for w in it["forbid"]),
         "cite_precise": bool(cited) and all(s in it["gold"] for s in cited),
         "cited": cited,
@@ -38,20 +38,11 @@ def judge(it: dict, answer: str, hits) -> dict:
     return r
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--data", default=str(ROOT / "eval" / "qa_confusion.jsonl"))
-    ap.add_argument("--repeat", type=int, default=1)
-    ap.add_argument("--label", default="run")
-    ap.add_argument("--model", default=None)
-    ap.add_argument("--no-select", action="store_true", help="근거 선택 단계 끄기 (기준선 비교용)")
-    args = ap.parse_args()
-
-    items = [json.loads(line) for line in Path(args.data).read_text(encoding="utf-8").splitlines() if line.strip()]
-    svc = build_service(model=args.model, select=not args.no_select)
+def run_confusion(items: list[dict], svc, repeat: int = 1) -> tuple[list[dict], dict]:
+    """문항마다 repeat회 답변을 받아 채점한다. (rows, split별 요약) 반환"""
     rows = []
     for it in items:
-        for k in range(args.repeat):
+        for k in range(repeat):
             t0 = time.perf_counter()
             _, _, hits, answer = svc.answer(it["question"])
             dt = time.perf_counter() - t0
@@ -70,6 +61,21 @@ def main() -> None:
         }
     lat = sorted(r["latency_s"] for r in rows)
     summary["latency_median_s"] = lat[len(lat) // 2]
+    return rows, summary
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--data", default=str(ROOT / "eval" / "qa_confusion.jsonl"))
+    ap.add_argument("--repeat", type=int, default=1)
+    ap.add_argument("--label", default="run")
+    ap.add_argument("--model", default=None)
+    ap.add_argument("--no-select", action="store_true", help="근거 선택 단계 끄기 (기준선 비교용)")
+    args = ap.parse_args()
+
+    items = [json.loads(line) for line in Path(args.data).read_text(encoding="utf-8").splitlines() if line.strip()]
+    svc = build_service(model=args.model, select=not args.no_select)
+    rows, summary = run_confusion(items, svc, args.repeat)
     if svc.selector is not None:
         summary["select_stats"] = dict(svc.selector.stats)
     print(json.dumps(summary, ensure_ascii=False, indent=1))
