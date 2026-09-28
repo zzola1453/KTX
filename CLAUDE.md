@@ -57,6 +57,8 @@ pytest tests/test_chunker.py::test_이름          # 단일 테스트
      → _search_query()  후속 질문("그럼…"으로 시작하거나 DOMAIN_RE 설비 어휘가 없음)일 때만 직전 사용자 질문을 붙임.
                         새 주제에 붙이면 직전 주제 섹션이 섞인다. 후속 질문이면 답변 프롬프트에도 "(앞 질문: …)"을 적는다(7b가 이력만으론 못 이음)
      → HybridRetriever  dense(Qdrant/bge-m3) + BM25(kiwipiepy) → RRF(k=60) → (선택) cross-encoder rerank
+                        BM25 질의만 Data/synonyms.json으로 확장(synonyms.py, "불/NNG"처럼 품사 지정 가능). 재색인 불필요.
+                        매뉴얼에 이미 나오는 말은 넣지 말 것 — 정전→단전을 넣었더니 옆 섹션이 끌려와 hybrid Hit@1이 떨어졌다
                         → org_hint가 있으면 prefer_org로 다른 기관 섹션만 뒤로 민다(지목 기관을 앞으로 끌면 무관한 섹션이 올라옴)
      → EvidenceSelector LLM이 JSON 스키마로 상위 근거 중 상황·기관·주체가 맞는 것만 최대 3개 선택
      → 프롬프트 조립     SYSTEM_PROMPT + 최근 4턴 이력 + <근거> 블록

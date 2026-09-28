@@ -9,6 +9,7 @@ from app.generation.selector import EvidenceSelector
 from app.retrieval.bm25 import BM25Index
 from app.retrieval.embedder import Embedder
 from app.retrieval.hybrid import HybridRetriever
+from app.retrieval.synonyms import Synonyms
 from app.retrieval.vector_store import VectorStore
 
 _lock = threading.Lock()
@@ -18,6 +19,8 @@ _service: ChatService | None = None
 def build_retriever(rerank: bool | None = None) -> HybridRetriever:
     s = get_settings()
     bm25 = BM25Index.load(s.bm25_path) if s.bm25_path.exists() else None
+    if bm25 is not None:
+        bm25.synonyms = Synonyms.load(s.synonyms_path)
     reranker = None
     if s.rerank_on if rerank is None else rerank:
         from app.retrieval.reranker import Reranker

@@ -34,6 +34,8 @@ class Settings(BaseSettings):
 
     raw_dir: Path = ROOT / "Data" / "raw"
     using_dir: Path = ROOT / "Data" / "using"
+    # 질의 확장용 동의어 사전 (없으면 확장 안 함). 형식은 app/retrieval/synonyms.py 참고
+    synonyms_path: Path = ROOT / "Data" / "synonyms.json"
 
     @property
     def chunks_path(self) -> Path:
