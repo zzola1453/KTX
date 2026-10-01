@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT))
 sys.stdout.reconfigure(encoding="utf-8")
 
 from app.deps import build_retriever, build_service  # noqa: E402
-from app.generation.chat import cited_hits, is_found  # noqa: E402
+from app.generation.chat import cite_numbers, cited_hits, is_found  # noqa: E402
 from app.retrieval.router import route  # noqa: E402
 
 
@@ -67,6 +67,10 @@ def eval_generation(items: list[dict], svc) -> dict:
             "id": it["id"], "question": it["question"], "answerable": answerable, "found": found,
             "found_correct": found == answerable,
             "cite_correct": (any(s in it["gold"] for s in cited) if answerable and found else None),
+            # 화면에 뜨는 출처가 전부 맞아야 통과 (하나라도 엉뚱한 섹션이면 실패)
+            "cite_precise": (all(s in it["gold"] for s in cited) if answerable and found else None),
+            # [n] 표기를 빠뜨리면 cited_hits가 검색 결과 전체를 출처로 내보낸다
+            "no_cite_marks": (not cite_numbers(answer) if found else None),
             "keyword_recall": (sum(1 for w in kw if w in answer) / len(kw) if kw and found else None),
             "latency_s": round(dt, 2), "cited": cited, "answer": answer,
         })
@@ -82,6 +86,8 @@ def eval_generation(items: list[dict], svc) -> dict:
         "answered_rate(answerable)": round(sum(r["found"] for r in ans) / len(ans), 3) if ans else None,
         "refusal_rate(out_of_scope)": round(sum(not r["found"] for r in neg) / len(neg), 3) if neg else None,
         "citation_acc": mean("cite_correct", ans),
+        "citation_precise": mean("cite_precise", ans),
+        "no_cite_marks_rate": mean("no_cite_marks", rows),
         "keyword_recall": mean("keyword_recall", ans),
         "latency_median_s": round(statistics.median(r["latency_s"] for r in rows), 2),
         "rows": rows,

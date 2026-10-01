@@ -4,8 +4,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 import app.main as main
-from app.generation.chat import ChatService
-from app.generation.prompts import META_ANSWER, NOT_FOUND
+from app.generation import chat as chat_mod
+from app.generation.chat import ChatService, SessionStore
+from app.generation.prompts import CLARIFY_ANSWER, GREETING_ANSWER, META_ANSWER, NOT_FOUND
 from app.schemas import Chunk
 
 
@@ -54,6 +55,20 @@ def test_chat_returns_only_cited_sources(client_with):
     assert [s["section_no"] for s in body["sources"]] == ["2.3.4.2"]
     assert body["sources"][0]["ref"] == 2  # 답변의 [2]와 같은 번호
     assert body["route"] == "manual" and body["session_id"]
+
+
+@pytest.mark.parametrize(
+    "answer, refs",
+    [
+        ("1. 정차 [1-1]", [1]),        # qwen2.5:7b가 자주 쓰는 형식
+        ("1. 정차 [1-2]", [1, 2]),
+        ("1. 정차 [1, 3]", [1, 3]),
+        ("1. 정차 [2][3]", [2, 3]),
+    ],
+)
+def test_citation_formats(client_with, answer, refs):
+    body = client_with(answer).post("/chat", json={"question": "화재 시 조치?"}).json()
+    assert [s["ref"] for s in body["sources"]] == refs
 
 
 def test_chat_not_found_has_no_sources(client_with):
@@ -115,3 +130,53 @@ def test_meta_stream(client_with):
         text = "".join(r.iter_text())
     assert '"route": "meta"' in text
     assert "코레일챗" in text and '"sources": []' in text
+
+
+def test_greeting_gets_short_answer(client_with):
+    c = client_with("절대 이 답이 나오면 안 됨 [1]")
+    body = c.post("/chat", json={"question": "안녕하세요!"}).json()
+    assert body["answer"] == GREETING_ANSWER and body["sources"] == []
+
+
+@pytest.mark.parametrize(
+    "q, expect_prev",
+    [
+        ("그럼 서울교통공사는?", True),          # 앞 질문을 이어받음
+        ("그럼 승강장이면?", True),              # 설비 어휘가 있어도 '그럼'으로 시작
+        ("승강장 안전문이 고장나면?", False),    # 새 주제 — 직전 질문(터널 화재)을 붙이면 검색이 오염됨
+    ],
+)
+def test_search_query_prepends_previous_only_for_followups(q, expect_prev):
+    svc = ChatService(FakeRetriever(), FakeLLM("x"))
+    history = [{"role": "user", "content": "터널 화재 조치"}, {"role": "assistant", "content": "답"}]
+    assert svc._search_query(q, history).startswith("터널 화재 조치") is expect_prev
+
+
+def test_ingest_is_blocked_from_other_hosts(client_with):
+    assert client_with("x").post("/ingest").status_code == 403  # TestClient 주소는 'testclient'
+
+
+def test_session_store_evicts_oldest(monkeypatch):
+    monkeypatch.setattr(chat_mod, "MAX_SESSIONS", 2)
+    s = SessionStore()
+    for sid in ("a", "b", "c"):
+        s.append(sid, "q", "a")
+    assert s.get("a") == [] and s.get("c")
+
+
+def test_followup_prompt_names_previous_question():
+    svc = ChatService(FakeRetriever(), FakeLLM("x"))
+    svc.sessions.append("s", "스크린도어 고장 시 코레일 절차는?", "답")
+    _, _, _, messages = svc.prepare("그럼 서울교통공사는?", "s", None, None)
+    assert "앞 질문: 스크린도어 고장 시 코레일 절차는?" in messages[-1]["content"]
+
+
+def test_vague_question_asks_back_then_joins_answer(client_with):
+    """무엇이 고장났는지 없는 질문은 되묻고, 다음 답을 원래 질문과 이어 검색한다."""
+    c = client_with("절대 이 답이 나오면 안 됨 [1]")
+    body = c.post("/chat", json={"question": "설비가 고장났을 때 어떻게 대처해?"}).json()
+    assert body["route"] == "clarify" and body["answer"] == CLARIFY_ANSWER and body["sources"] == []
+    assert body["found"] is True  # '찾을 수 없음' 박스로 보이지 않는다
+    svc = main.get_service()
+    _, _, _, messages = svc.prepare("승강장 안전문", body["session_id"], None, None)
+    assert "앞 질문: 설비가 고장났을 때 어떻게 대처해?" in messages[-1]["content"]

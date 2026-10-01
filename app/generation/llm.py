@@ -13,13 +13,17 @@ class LLM:
         self.client = client or Client(host=s.ollama_url, timeout=600)
         self.model = model or s.llm_model
         self.options = {"temperature": s.llm_temperature, "num_ctx": s.llm_num_ctx}
+        self.keep_alive = s.keep_alive
         # 호출 통계 누적 (모델 비교용). duration 단위는 ns (Ollama 응답 그대로)
         self.stats = {"calls": 0, **dict.fromkeys(_STAT_FIELDS, 0)}
 
     def _kwargs(self, messages: list[dict]) -> dict:
         # qwen3 등 thinking 모델은 think=False 로 추론 토큰 출력을 끈다 (지원하지 않는 모델은 None)
         think = False if self.model.startswith(("qwen3", "gemma4", "deepseek-r1", "gpt-oss")) else None
-        return {"model": self.model, "messages": messages, "options": self.options, "think": think}
+        return {
+            "model": self.model, "messages": messages, "options": self.options, "think": think,
+            "keep_alive": self.keep_alive,
+        }
 
     def _record(self, res) -> None:
         self.stats["calls"] += 1
