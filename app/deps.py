@@ -1,17 +1,23 @@
 """서비스 객체 조립. API·CLI·평가 스크립트가 같은 구성을 쓰도록 한 곳에서 만든다."""
 
+import logging
 import threading
 
 from app.config import get_settings
 from app.generation.chat import ChatService
 from app.generation.llm import LLM
+from app.generation.rewriter import QueryRewriter
 from app.generation.selector import EvidenceSelector
+from app.graph.expander import GraphExpander
+from app.graph.store import ConceptGraph
+from app.ingest.pipeline import read_jsonl
 from app.retrieval.bm25 import BM25Index
 from app.retrieval.embedder import Embedder
 from app.retrieval.hybrid import HybridRetriever
 from app.retrieval.synonyms import Synonyms
 from app.retrieval.vector_store import VectorStore
 
+log = logging.getLogger(__name__)
 _lock = threading.Lock()
 _service: ChatService | None = None
 
@@ -29,11 +35,34 @@ def build_retriever(rerank: bool | None = None) -> HybridRetriever:
     return HybridRetriever(Embedder(), VectorStore(), bm25, reranker)
 
 
-def build_service(model: str | None = None, select: bool | None = None) -> ChatService:
+def section_titles(chunks_path) -> list[str]:
+    """재작성 프롬프트에 넣을 매뉴얼 용어 (섹션 제목, 등장 순서대로 중복 제거)"""
+    if not chunks_path.exists():
+        return []
+    return list(dict.fromkeys(c.section_title for c in read_jsonl(chunks_path) if c.section_title))
+
+
+def build_service(
+    model: str | None = None,
+    select: bool | None = None,
+    graph: bool | None = None,
+    rewrite: bool | None = None,
+    vocab: bool | None = None,
+) -> ChatService:
     s = get_settings()
     llm = LLM(model=model)
     selector = EvidenceSelector(llm) if (s.select_on if select is None else select) else None
-    return ChatService(build_retriever(), llm, selector=selector)
+    rewriter = None
+    if s.rewrite_on if rewrite is None else rewrite:
+        titles = section_titles(s.chunks_path) if (s.rewrite_vocab if vocab is None else vocab) else None
+        rewriter = QueryRewriter(llm, titles)
+    expander = None
+    if s.graph_on if graph is None else graph:
+        if s.graph_path.exists():
+            expander = GraphExpander(ConceptGraph.load(s.graph_path), read_jsonl(s.chunks_path), llm)
+        else:
+            log.warning("GRAPH_ON 이지만 %s 가 없어 그래프 확장을 끕니다 (scripts/build_graph.py 실행 필요)", s.graph_path)
+    return ChatService(build_retriever(), llm, selector=selector, expander=expander, rewriter=rewriter)
 
 
 def get_service() -> ChatService:

@@ -38,6 +38,7 @@ python scripts/eval.py --generate               # + 생성 평가 (50문항, 수
 python scripts/eval.py --generate --model qwen3.5:9b  # 모델 비교는 항상 근거 선택 포함 (--no-select 쓰지 않음)
 python scripts/eval_confusion.py --repeat 2     # 섹션 혼동 평가
 python scripts/eval_confusion.py --no-select --label baseline
+python scripts/eval_colloquial.py               # 구어체·후속·주제 전환 검색 평가 (--no-rewrite 기준선, --generate 생성 포함)
 python scripts/bench_models.py --models qwen3.5:9b,gemma4:12b  # 모델 가성비 비교 (품질·VRAM·지연, 근거 선택 ON 고정)
 
 pytest
@@ -55,8 +56,11 @@ pytest tests/test_chunker.py::test_이름          # 단일 테스트
                         인사·감사·챗봇 자체 질문은 kind="meta" → 검색·LLM 없이 prompts.meta_answer() 고정 답변
                         일반어(설비·고장)만 있고 구체 설비 어휘가 없으면 kind="clarify" → CLARIFY_ANSWER로 되묻고 세션에 남김
                         (VAGUE_RE/SPECIFIC_RE를 고치면 평가 질문이 clarify로 빠지지 않는지 확인할 것)
-     → _search_query()  후속 질문("그럼…"으로 시작하거나 DOMAIN_RE 설비 어휘가 없음)일 때만 직전 사용자 질문을 붙임.
-                        새 주제에 붙이면 직전 주제 섹션이 섞인다. 후속 질문이면 답변 프롬프트에도 "(앞 질문: …)"을 적는다(7b가 이력만으론 못 이음)
+     → search_queries() QueryRewriter(rewriter.py)가 구어체 질문에서 핵심만 뽑아 매뉴얼 용어로 바꾸고(섹션 제목 목록을 프롬프트에 넣음)
+                        후속 질문 여부(followup)를 판정한다. 후속이면 직전 사용자 질문을 붙인다 — 새 주제에 붙이면 직전 주제 섹션이 섞인다.
+                        [원래 질문, 재작성 질의] 둘 다 검색해 RRF(원래 질문 가중치 REWRITE_ORIG_WEIGHT=0.7)로 합친다.
+                        재작성만 쓰면 LLM이 지어낸 말·잘못 고른 제목에 끌려간다. 실패·REWRITE_ON=false면 _search_query 정규식 휴리스틱
+                        (FOLLOWUP_RE/DOMAIN_RE). 후속 질문이면 근거 선택·답변 프롬프트에도 "(앞 질문: …)"을 적는다(7b가 이력만으론 못 이음)
      → HybridRetriever  dense(Qdrant/bge-m3) + BM25(kiwipiepy) → RRF(k=60) → (선택) cross-encoder rerank
                         BM25 질의만 Data/synonyms.json으로 확장(synonyms.py, "불/NNG"처럼 품사 지정 가능). 재색인 불필요.
                         매뉴얼에 이미 나오는 말은 넣지 말 것 — 정전→단전을 넣었더니 옆 섹션이 끌려와 hybrid Hit@1이 떨어졌다
@@ -69,6 +73,7 @@ pytest tests/test_chunker.py::test_이름          # 단일 테스트
 ### 설계상 알아둘 점
 
 - **근거 선택(`selector.py`)이 이 프로젝트의 핵심 개선점.** 비슷한 섹션(터널/승강장, 한국철도공사/서울교통공사)을 LLM이 섞어 답하는 문제를 잡는다. 섹션 혼동 통과율 0.64 → 0.93. 실패하거나 빈 선택이면 원래 hits를 그대로 통과시킨다(fail-open). `SELECT_ON=false`로 끌 수 있다.
+- **질의 재작성(`rewriter.py`)은 구어체 대응의 핵심.** 동의어 사전은 적어 둔 말만 바꾸므로 "앞에 사람이 뛰어들었어요"(→사상 사고) 같은 말바꿈은 LLM이 맡는다. 구어체 검색 Hit@5 0.60 → 0.88, 생성 통과율 0.56 → 0.76 (qwen2.5:14b). 대신 질문당 지연 약 +1초. 프롬프트는 `eval/qa_colloquial.jsonl`의 dev만 보고 고치고 holdout으로 확인할 것. 정돈된 질문(golden)은 citation_precise가 약간 내려간다(0.933→0.889, 재작성기가 엉뚱한 섹션 제목을 고른 q05 등).
 - **인용 기반 출처 필터링.** LLM 답변의 `[n]` 표기(`[1-2]` 범위, `[1, 2]` 나열 포함 — `chat.cite_numbers`와 `app.js`의 `citeNums`를 함께 고칠 것)를 파싱해 실제로 인용된 근거만 `sources`에 넣는다(`cited_hits`). `found` 여부는 답변이 `NOT_FOUND` 상수로 시작하는지로 판정한다(`is_found`). 즉 **`prompts.py`의 규칙 4(인용 표기)와 규칙 2(NOT_FOUND 문구)를 바꾸면 API 응답 계약과 평가 지표가 같이 깨진다.**
 - **서비스 조립은 `app/deps.py` 한 곳.** API·CLI·평가 스크립트가 모두 `build_service` / `build_retriever`를 쓴다. 새 컴포넌트는 여기에 연결한다. 재색인 후에는 `reset_service()`가 BM25 인덱스를 다시 읽는다(세션 이력도 초기화됨).
 - **세션은 인메모리**(`SessionStore`, 최근 4턴, 최대 1000세션 LRU). 서버 재시작 시 사라진다.
@@ -106,4 +111,5 @@ pytest tests/test_chunker.py::test_이름          # 단일 테스트
 ## 평가 데이터 형식
 
 - `eval/qa_golden.jsonl`: `{id, question, gold: [섹션번호], keywords}` — `gold`가 빈 배열이면 문서 밖 질문(거절해야 정답).
+- `eval/qa_colloquial.jsonl`: `{id, split, type: colloquial|followup|switch|oos, history: [앞 질문], question, gold}` — 검색 평가는 앞 대화 답변을 생략하고, `--generate`는 앞 대화도 실제로 답하게 한다.
 - `eval/qa_confusion.jsonl`: `{id, split: dev|holdout, question, gold, must, forbid, note}` — `must` 포함(`"바깥|밖"`처럼 `|`로 동의어 허용) + `forbid` 미포함 + 인용 섹션이 모두 `gold` 안일 때만 통과.

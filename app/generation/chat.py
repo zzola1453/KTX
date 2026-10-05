@@ -4,6 +4,7 @@ import uuid
 from collections import OrderedDict, deque
 from collections.abc import Iterator
 
+from app.config import get_settings
 from app.generation.llm import LLM
 from app.generation.prompts import CLARIFY_ANSWER, NOT_FOUND, SYSTEM_PROMPT, build_user_prompt, meta_answer
 from app.retrieval.hybrid import HybridRetriever
@@ -35,6 +36,11 @@ class SessionStore:
                 self._data.popitem(last=False)
             q.append({"role": "user", "content": question})
             q.append({"role": "assistant", "content": answer})
+
+
+def _clarified(history: list[dict]) -> bool:
+    """직전 답이 되묻기였는지. 그렇다면 이번 입력("승강장 안전문")은 원래 질문에 대한 답이다."""
+    return bool(history) and history[-1]["content"] == CLARIFY_ANSWER
 
 
 def is_found(answer: str) -> bool:
@@ -88,22 +94,48 @@ def to_sources(cited: list[tuple[Chunk, float]], hits: list[tuple[Chunk, float]]
 
 class ChatService:
     def __init__(
-        self, retriever: HybridRetriever, llm: LLM, sessions: SessionStore | None = None, selector=None
+        self,
+        retriever: HybridRetriever,
+        llm: LLM,
+        sessions: SessionStore | None = None,
+        selector=None,
+        expander=None,
+        rewriter=None,
     ):
         self.retriever = retriever
         self.llm = llm
         self.sessions = sessions or SessionStore()
         self.selector = selector  # EvidenceSelector | None
+        self.expander = expander  # GraphExpander | None
+        self.rewriter = rewriter  # QueryRewriter | None
 
     def _search_query(self, question: str, history: list[dict]) -> str:
         # 후속 질문("그 다음엔?")도 검색되도록 직전 사용자 질문을 붙인다.
         # 주제를 바꾼 새 질문에 붙이면 직전 주제의 섹션이 검색 결과에 섞이므로 후속 질문일 때만 붙인다.
-        # ponytail: 표현 기반 휴리스틱. 다중 턴 평가셋이 생기면 LLM 질의 재작성과 비교할 것
+        # 질의 재작성(rewriter)이 없거나 실패했을 때 쓰는 표현 기반 휴리스틱
         prev = [m["content"] for m in history if m["role"] == "user"]
-        clarified = bool(history) and history[-1]["content"] == CLARIFY_ANSWER  # 되물음에 대한 답("승강장 안전문")
-        if prev and (clarified or FOLLOWUP_RE.search(question) or not DOMAIN_RE.search(question)):
+        if prev and (_clarified(history) or FOLLOWUP_RE.search(question) or not DOMAIN_RE.search(question)):
             return f"{prev[-1]} {question}"
         return question
+
+    def search_queries(self, question: str, history: list[dict]) -> tuple[str, list[str]]:
+        """(앞 질문을 붙인 질문, 검색할 질의 목록). 평가 스크립트도 이걸로 검색 경로를 재현한다.
+
+        재작성이 성공하면 원래 질문(후속이면 앞 질문 포함)과 재작성 질의를 둘 다 검색해 RRF로 합친다.
+        재작성만 쓰면 LLM이 지어낸 말("역에 서 있다"→"터널")에 끌려가고, 이미 매뉴얼 용어로 쓴 질문이 오히려 내려간다.
+        """
+        rw = self.rewriter.rewrite(question, history) if self.rewriter is not None else None
+        if rw is None:
+            sq = self._search_query(question, history)
+            return sq, [sq]
+        prev = [m["content"] for m in history if m["role"] == "user"]
+        sq = f"{prev[-1]} {question}" if prev and (rw.followup or _clarified(history)) else question
+        return sq, [sq, rw.text]
+
+    @staticmethod
+    def query_weights(queries: list[str]) -> list[float]:
+        """search_queries 결과용 RRF 가중치: [원래 질문, 재작성 질의]"""
+        return [get_settings().rewrite_orig_weight] + [1.0] * (len(queries) - 1)
 
     def prepare(self, question: str, session_id: str | None, top_k: int | None, org: str | None):
         sid = session_id or uuid.uuid4().hex
@@ -115,17 +147,23 @@ class ChatService:
             return sid, rt, [], []
         if rt.kind == "clarify":
             return sid, rt, [], []
-        sq = self._search_query(question, history)
-        hits = self.retriever.retrieve(sq, rt, top_k)
-        if self.selector is not None:
-            hits = self.selector.select(question, hits)
+        sq, queries = self.search_queries(question, history)
+        if len(queries) == 1:
+            hits = self.retriever.retrieve(queries[0], rt, top_k)
+        else:
+            hits = self.retriever.retrieve_many(queries, rt, top_k, self.query_weights(queries))
         # 작은 모델(7b)은 대화 이력을 보고도 "그럼 서울교통공사는?"이 무엇을 묻는지 잇지 못해 NOT_FOUND로 답한다.
-        # 후속 질문이면 앞 질문을 질문 칸에 함께 적어 준다.
+        # 후속 질문이면 앞 질문을 질문 칸에 함께 적어 준다. 근거 선택도 같은 이유로 이 문장을 본다.
         asked = question if sq == question else f"{question} (앞 질문: {sq[: -len(question) - 1]})"
+        if self.selector is not None:
+            hits = self.selector.select(asked, hits)
+        notes = {}
+        if self.expander is not None:
+            hits, notes = self.expander.expand(question, hits)
         messages = [
             {"role": "system", "content": SYSTEM_PROMPT},
             *history,
-            {"role": "user", "content": build_user_prompt(asked, [c for c, _ in hits])},
+            {"role": "user", "content": build_user_prompt(asked, [c for c, _ in hits], notes)},
         ]
         return sid, rt, hits, messages
 

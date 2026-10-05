@@ -58,3 +58,14 @@ class HybridRetriever:
         if rt.org_hint:
             fused = prefer_org(fused, rt.org_hint)
         return fused[:top_k]
+
+    def retrieve_many(
+        self, queries: list[str], rt: Route, top_k: int | None = None, weights: list[float] | None = None
+    ) -> list[tuple[Chunk, float]]:
+        """여러 질의(원래 질문 + 재작성 질의)의 검색 결과를 RRF로 합친다."""
+        top_k = top_k or self.s.final_top_k
+        lists = [self.retrieve(q, rt, self.s.retrieve_top_k) for q in queries]
+        fused = rrf_fuse(lists, weights or [1.0] * len(lists), self.s.rrf_k)
+        if rt.org_hint:
+            fused = prefer_org(fused, rt.org_hint)
+        return fused[:top_k]

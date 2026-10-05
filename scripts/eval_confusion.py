@@ -71,13 +71,18 @@ def main() -> None:
     ap.add_argument("--label", default="run")
     ap.add_argument("--model", default=None)
     ap.add_argument("--no-select", action="store_true", help="근거 선택 단계 끄기 (기준선 비교용)")
+    ap.add_argument("--graph", action="store_true", help="그래프 확장 켜기 (무관한 근거를 덧붙여 혼동이 늘지 않는지 확인용)")
     args = ap.parse_args()
 
     items = [json.loads(line) for line in Path(args.data).read_text(encoding="utf-8").splitlines() if line.strip()]
-    svc = build_service(model=args.model, select=not args.no_select)
+    svc = build_service(model=args.model, select=not args.no_select, graph=args.graph)
+    if args.graph and svc.expander is None:
+        sys.exit("graph.json 이 없습니다. scripts/build_graph.py 를 먼저 실행하세요.")
     rows, summary = run_confusion(items, svc, args.repeat)
     if svc.selector is not None:
         summary["select_stats"] = dict(svc.selector.stats)
+    if svc.expander is not None:
+        summary["graph_stats"] = dict(svc.expander.stats)
     print(json.dumps(summary, ensure_ascii=False, indent=1))
 
     out = ROOT / "eval" / "results"

@@ -31,6 +31,16 @@ class Settings(BaseSettings):
     rerank_on: bool = False
     rerank_model: str = "BAAI/bge-reranker-v2-m3"
     select_on: bool = True  # 답변 전 LLM 근거 선택 단계 (섹션 혼동 방지)
+    # 검색 전 LLM이 질문에서 핵심만 뽑아 매뉴얼 용어로 바꾸고 후속 질문 여부를 판정한다 (구어체·후속 질문 대응)
+    rewrite_on: bool = True
+    # 재작성 프롬프트에 매뉴얼 섹션 제목 목록을 넣어 그 표현을 쓰게 한다 (chunks.jsonl 필요).
+    # 끄면 모델이 매뉴얼 용어를 몰라 '뛰어들다→사상 사고'를 못 바꾸고 후속 질문 판정도 흔들렸다 (구어체 Hit@5 0.72 vs 0.84)
+    rewrite_vocab: bool = True
+    # 원래 질문 검색 결과의 RRF 가중치 (재작성 질의는 1.0). 낮출수록 구어체는 좋아지고 정돈된 질문은 나빠진다.
+    # 0.7: golden Hit@1 유지(1.0과 같음), 구어체 Hit@5 0.88→0.92. 0이면 구어체 Hit@1 0.76이지만 golden 0.933→0.867
+    rewrite_orig_weight: float = 0.7
+    # 고른 근거가 이름만 부른 절차·설비의 설명 섹션을 그래프로 찾아 덧붙인다 (실험. scripts/build_graph.py 필요)
+    graph_on: bool = False
 
     raw_dir: Path = ROOT / "Data" / "raw"
     using_dir: Path = ROOT / "Data" / "using"
@@ -44,6 +54,10 @@ class Settings(BaseSettings):
     @property
     def bm25_path(self) -> Path:
         return self.using_dir / "bm25.pkl"
+
+    @property
+    def graph_path(self) -> Path:
+        return self.using_dir / "graph.json"
 
     @property
     def figures_dir(self) -> Path:

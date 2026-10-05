@@ -47,14 +47,17 @@ SYSTEM_PROMPT = f"""당신은 한국철도공사 현장 직원을 돕는 설비 
 7. 한국어로 답합니다."""
 
 
-def format_context(chunks: list[Chunk]) -> str:
+def format_context(chunks: list[Chunk], notes: dict[str, str] | None = None) -> str:
+    """notes: chunk_id → 그래프로 덧붙인 근거가 어느 근거의 무엇을 설명하는지 (GraphExpander)"""
     parts = []
     for i, c in enumerate(chunks, 1):
         loc = f"p.{c.page_label or c.page_start}"
         head = f"[{i}] {c.section_path or c.section_title or '(섹션 미상)'} ({loc}, {c.org})"
+        if notes and c.chunk_id in notes:
+            head += f" — {notes[c.chunk_id]}"
         parts.append(f"{head}\n{c.text}")
     return "\n\n".join(parts)
 
 
-def build_user_prompt(question: str, chunks: list[Chunk]) -> str:
-    return f"<근거>\n{format_context(chunks)}\n</근거>\n\n질문: {question}"
+def build_user_prompt(question: str, chunks: list[Chunk], notes: dict[str, str] | None = None) -> str:
+    return f"<근거>\n{format_context(chunks, notes)}\n</근거>\n\n질문: {question}"

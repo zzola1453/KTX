@@ -1,0 +1,47 @@
+{"id": "c01", "split": "dev", "type": "colloquial", "history": [], "question": "저기요 지금 운행 중인데 뒤쪽 객실에서 뭔가 타는 냄새 난다고 승객이 그러네요 어떡하죠", "gold": ["2.3.4.3", "2.3.4.1"]}
+{"id": "c02", "split": "dev", "type": "colloquial", "history": [], "question": "지하 구간 달리다가 차가 갑자기 서버렸는데 뭐부터 해야 돼요", "gold": ["2.3.4.2"]}
+{"id": "c03", "split": "dev", "type": "colloquial", "history": [], "question": "앞에 사람이 갑자기 뛰어들었어요 어떻게 해요", "gold": ["2.5.1.1", "2.5.1", "2.5.2"]}
+{"id": "c04", "split": "dev", "type": "colloquial", "history": [], "question": "가다가 전기가 나가서 차가 힘을 못 받아요", "gold": ["2.7.3.1", "2.3.2.8"]}
+{"id": "c05", "split": "dev", "type": "colloquial", "history": [], "question": "손님들 밖으로 내보내야 할 거 같은데 어떻게 내리게 해요", "gold": ["2.3.4.4"]}
+{"id": "c06", "split": "dev", "type": "colloquial", "history": [], "question": "역에 서 있는데 전기가 끊겨서 한참 못 움직이고 있어요", "gold": ["2.7.3.5", "2.7.3.3"]}
+{"id": "c07", "split": "dev", "type": "colloquial", "history": [], "question": "아 큰일났네 운전 허가증을 어디다 흘렸는지 안 보여요", "gold": ["2.3.3.4"]}
+{"id": "c08", "split": "dev", "type": "colloquial", "history": [], "question": "밖에 비가 너무 와서 철길이 물바다가 됐어요", "gold": ["2.6.1.1"]}
+{"id": "c09", "split": "dev", "type": "colloquial", "history": [], "question": "땅이 막 흔들리는데 열차 세워야 되나요", "gold": ["2.6.2", "2.6.2.1", "2.6.2.2"]}
+{"id": "c10", "split": "dev", "type": "colloquial", "history": [], "question": "객실에서 이상한 냄새 나고 사람들이 기침하면서 쓰러져요", "gold": ["2.7.2"]}
+{"id": "c11", "split": "dev", "type": "colloquial", "history": [], "question": "앞이 하나도 안 보일 정도로 안개가 꼈는데 계속 가도 되나", "gold": ["2.6.4.1", "2.6.4"]}
+{"id": "c12", "split": "dev", "type": "colloquial", "history": [], "question": "차가 고장나서 아무리 해도 안 움직이는데 다른 열차 불러야 하나요", "gold": ["2.3.1.4", "2.3.2.1"]}
+{"id": "c13", "split": "holdout", "type": "colloquial", "history": [], "question": "선로 위에 쓰러진 나무가 걸쳐 있는 게 보여요 어디다 말해요", "gold": ["2.3.2.4"]}
+{"id": "c14", "split": "holdout", "type": "colloquial", "history": [], "question": "열차가 정해진 데보다 더 가서 섰어요 뒤로 빼도 되나요", "gold": ["2.3.1.7", "2.3.1.8", "2.3.1.5"]}
+{"id": "c15", "split": "holdout", "type": "colloquial", "history": [], "question": "스크린도어가 안 열려서 승객이 못 내리고 있어요", "gold": ["2.7.6.7", "2.7.6.8", "2.7.6.5"]}
+{"id": "c16", "split": "holdout", "type": "colloquial", "history": [], "question": "차 문이랑 스크린도어가 어긋나서 문이 벽 쪽에 걸렸어요", "gold": ["2.7.6.6", "2.7.6.4"]}
+{"id": "c17", "split": "holdout", "type": "colloquial", "history": [], "question": "승강장 쪽에 빨간 불이 깜빡이는 게 보이는데 이거 서야 돼요?", "gold": ["2.7.5.2", "2.7.5", "2.7.5.1"]}
+{"id": "c18", "split": "holdout", "type": "colloquial", "history": [], "question": "손님이 객실에 있는 비상 버튼 눌러서 삐삐 울려요", "gold": ["2.7.4.2", "2.7.4.1", "2.7.4"]}
+{"id": "c19", "split": "holdout", "type": "colloquial", "history": [], "question": "바람이 너무 세서 차가 휘청거려요 서야 되나요", "gold": ["2.6.3.1", "2.6.3.2", "2.6.3"]}
+{"id": "c20", "split": "holdout", "type": "colloquial", "history": [], "question": "열차가 레일에서 벗어나서 옆 선까지 막아버렸어요", "gold": ["2.4.3.4", "2.4.4.7"]}
+{"id": "c21", "split": "holdout", "type": "colloquial", "history": [], "question": "역 사이에 멈춰 있는데 정전이 오래가서 배터리가 걱정돼요", "gold": ["2.7.3.3"]}
+{"id": "c22", "split": "holdout", "type": "colloquial", "history": [], "question": "맨 앞쪽 운전하는 칸이 먹통이 됐는데 뒤에서 몰아도 되나요", "gold": ["2.3.2.3"]}
+{"id": "c23", "split": "holdout", "type": "colloquial", "history": [], "question": "가는 길 앞에 다른 열차가 서 있는 게 보여요", "gold": ["2.3.1.6"]}
+{"id": "c24", "split": "holdout", "type": "colloquial", "history": [], "question": "손님이 타다가 열차랑 승강장 사이에 끼어서 다쳤어요", "gold": ["2.5.3.1", "2.5.3.2", "2.5.1.1", "2.5.2"]}
+{"id": "c25", "split": "holdout", "type": "colloquial", "history": [], "question": "달리는 중인데 객실에 폭발물 같은 수상한 가방이 있다고 연락 왔어요", "gold": ["2.7.1.3", "2.7.1.2"]}
+{"id": "f01", "split": "dev", "type": "followup", "history": ["열차 화재 시 기관사 조치 알려줘"], "question": "그럼 차장은 뭐 해?", "gold": ["2.3.4.3"]}
+{"id": "f02", "split": "dev", "type": "followup", "history": ["코레일 열차 방호 종류 알려줘"], "question": "서울교통공사는요?", "gold": ["2.4.4.1"]}
+{"id": "f03", "split": "dev", "type": "followup", "history": ["운행 중에 단전되면 어떻게 해?"], "question": "터널 안에서 오래 서 있게 되면?", "gold": ["2.7.3.4"]}
+{"id": "f04", "split": "dev", "type": "followup", "history": ["승강장 안전문 고장 시 코레일 취급 요령"], "question": "서울교통공사도 똑같아?", "gold": ["2.7.6.8"]}
+{"id": "f05", "split": "dev", "type": "followup", "history": ["사람을 치었을 때 급보는 누가 해?"], "question": "역 안에서 생긴 거면 누가 해요?", "gold": ["2.5.1.1", "2.5.3.2"]}
+{"id": "f06", "split": "dev", "type": "followup", "history": ["지진 황색경보면 관제사는 어떻게 해?"], "question": "적색경보면?", "gold": ["2.6.2.1"]}
+{"id": "f07", "split": "holdout", "type": "followup", "history": ["바람이 초속 25미터 넘으면 역장은 어떻게 해?"], "question": "30미터 넘으면요?", "gold": ["2.6.3.2"]}
+{"id": "f08", "split": "holdout", "type": "followup", "history": ["열차 화재 났을 때 조치 알려줘"], "question": "승객들은 어떻게 대피시켜?", "gold": ["2.3.4.4", "2.3.4.5"]}
+{"id": "f09", "split": "holdout", "type": "followup", "history": ["객실 비상 통화 장치가 동작하면 어떤 현상이 나타나?"], "question": "그럼 기관사는 뭘 해야 돼?", "gold": ["2.7.4.2"]}
+{"id": "f10", "split": "holdout", "type": "followup", "history": ["열차 방호 장치가 뭐야?"], "question": "자기진단은 어떻게 해?", "gold": ["2.7.7.4"]}
+{"id": "f11", "split": "holdout", "type": "followup", "history": ["선로 침수 발견하면 어떻게 해?"], "question": "물이 레일 위까지 차 있으면 운전해도 돼?", "gold": ["2.6.1.1"]}
+{"id": "f12", "split": "holdout", "type": "followup", "history": ["터널 안에서 열차가 멈췄어"], "question": "안내방송은 누가 해?", "gold": ["2.3.4.2"]}
+{"id": "s01", "split": "dev", "type": "switch", "history": ["열차 화재 시 기관사 조치"], "question": "운전 허가증 잃어버리면 어떻게 해?", "gold": ["2.3.3.4"]}
+{"id": "s02", "split": "dev", "type": "switch", "history": ["터널 안에서 열차가 멈췄을 때 조치"], "question": "스크린도어 인터록 무시 버튼은 뭐야?", "gold": ["2.7.6.3"]}
+{"id": "s03", "split": "dev", "type": "switch", "history": ["지진 경보 뜨면 어떻게 해?"], "question": "안개 심할 때는요?", "gold": ["2.6.4.1", "2.6.4"]}
+{"id": "s04", "split": "holdout", "type": "switch", "history": ["사상 사고 급보는 누가 해?"], "question": "휴먼에러에서 실수랑 착오는 뭐가 달라?", "gold": ["1.1.1.2", "1.1.4"]}
+{"id": "s05", "split": "holdout", "type": "switch", "history": ["승강장 비상정지 경고등 켜지면?"], "question": "테러 경보 단계 알려줘", "gold": ["2.7.1.1"]}
+{"id": "s06", "split": "holdout", "type": "switch", "history": ["코레일 방호 종류"], "question": "단락용 동선 설치 방법", "gold": ["2.4.2.3"]}
+{"id": "o01", "split": "dev", "type": "oos", "history": [], "question": "사무실 에어컨이 갑자기 안 시원해졌어요 뭐 눌러야 돼요", "gold": []}
+{"id": "o02", "split": "dev", "type": "oos", "history": [], "question": "화장실 물이 안 내려가요 어떻게 해요", "gold": []}
+{"id": "o03", "split": "holdout", "type": "oos", "history": [], "question": "기차표 취소하면 돈 얼마 돌려받아요?", "gold": []}
+{"id": "o04", "split": "holdout", "type": "oos", "history": [], "question": "역 엘리베이터 문이 안 닫혀요", "gold": []}
