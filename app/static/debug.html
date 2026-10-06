@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>추론 과정 · 코레일챗</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23005bac'/%3E%3Ctext x='16' y='21' font-family='sans-serif' font-size='14' font-weight='700' fill='white' text-anchor='middle'%3Eko%3C/text%3E%3C/svg%3E">
+<style>
+/* 개발자용 화면. 왼쪽 입력·실행 기록, 오른쪽 단계별 타임라인. 외부 CDN 없음(사내망). */
+:root {
+  --brand: #005bac; --brand-soft: #e6eef8;
+  --bg: #f5f6f8; --surface: #ffffff; --soft: #eef0f3; --line: #dfe2e7;
+  --fg: #16191d; --muted: #646b75;
+  --hot: #c46a00; --hot-soft: #fdf0dc;
+  --ok: #1f8a4c; --ok-soft: #e1f3e8; --bad: #c0392b; --bad-soft: #fbe5e2; --warn: #8a6500; --warn-soft: #faf0cf;
+  --t-rewrite: #7b61c9; --t-retrieve: #2f80c9; --t-select: #1f8a4c; --t-graph: #c46a00; --t-answer: #8a94a0;
+  --font: "Pretendard", "Pretendard Variable", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "맑은 고딕", "Segoe UI", sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, "D2Coding", monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --brand: #4a98e6; --brand-soft: #1b2b3d;
+  --bg: #15171a; --surface: #1e2125; --soft: #272b30; --line: #33383f;
+  --fg: #e6e8eb; --muted: #9aa2ad;
+  --hot: #f0a43c; --hot-soft: #3a2a13;
+  --ok: #5ec48a; --ok-soft: #173325; --bad: #f08074; --bad-soft: #3c1e1b; --warn: #e2c35a; --warn-soft: #362d12;
+  --t-rewrite: #a491e6; --t-retrieve: #64a8e8; --t-select: #5ec48a; --t-graph: #f0a43c; --t-answer: #78828e;
+  color-scheme: dark } }
+:root[data-theme="dark"] {
+  --brand: #4a98e6; --brand-soft: #1b2b3d;
+  --bg: #15171a; --surface: #1e2125; --soft: #272b30; --line: #33383f;
+  --fg: #e6e8eb; --muted: #9aa2ad;
+  --hot: #f0a43c; --hot-soft: #3a2a13;
+  --ok: #5ec48a; --ok-soft: #173325; --bad: #f08074; --bad-soft: #3c1e1b; --warn: #e2c35a; --warn-soft: #362d12;
+  --t-rewrite: #a491e6; --t-retrieve: #64a8e8; --t-select: #5ec48a; --t-graph: #f0a43c; --t-answer: #78828e;
+  color-scheme: dark }
+
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.6 var(--font); }
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.muted { color: var(--muted); }
+
+header.top { display: flex; align-items: center; gap: 12px; padding: 10px 20px; border-bottom: 1px solid var(--line); background: var(--surface); }
+header.top h1 { font-size: 1rem; margin: 0; }
+header.top a { color: var(--brand); text-decoration: none; font-size: 0.85rem; margin-left: auto; }
+header.top .model { font: 0.8rem var(--mono); color: var(--muted); }
+
+.layout { display: grid; grid-template-columns: 330px minmax(0, 1fr); min-height: calc(100% - 49px); }
+aside.side { border-right: 1px solid var(--line); background: var(--surface); padding: 16px; display: grid; gap: 16px; align-content: start; position: sticky; top: 0; max-height: 100vh; overflow-y: auto; }
+main { padding: 20px; display: grid; gap: 14px; align-content: start; min-width: 0; }
+
+label.f { display: grid; gap: 4px; font-size: 0.8rem; color: var(--muted); }
+textarea { width: 100%; min-height: 96px; resize: vertical; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+select { padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+.checks { display: grid; gap: 6px; }
+.checks label { display: flex; gap: 8px; align-items: center; font-size: 0.88rem; cursor: pointer; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; }
+.btn { padding: 7px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; font-size: 0.88rem; }
+.btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 600; flex: 1; }
+.btn:disabled { opacity: 0.55; cursor: progress; }
+.side h2 { font-size: 0.75rem; letter-spacing: 0.06em; color: var(--muted); margin: 0 0 6px; font-weight: 600; }
+.examples, .history { display: grid; gap: 4px; }
+.examples button, .history button { text-align: left; padding: 6px 8px; border: 0; border-radius: 6px; background: var(--soft); cursor: pointer; font-size: 0.82rem; line-height: 1.45; }
+.examples button:hover, .history button:hover { background: var(--brand-soft); }
+.examples b, .history b { font-family: var(--mono); font-weight: 500; color: var(--muted); margin-right: 4px; }
+.history button[aria-current=true] { outline: 1.5px solid var(--brand); }
+.session { font: 0.78rem var(--mono); color: var(--muted); word-break: break-all; }
+
+.empty-state { padding: 40px 24px; border: 1px dashed var(--line); border-radius: 10px; color: var(--muted); display: grid; gap: 6px; }
+.empty-state strong { color: var(--fg); }
+
+.summary { display: grid; gap: 10px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+.summary .q { font-size: 1.02rem; font-weight: 600; }
+.pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.pill { font-size: 0.76rem; padding: 1px 9px; border-radius: 99px; background: var(--soft); border: 1px solid var(--line); white-space: nowrap; }
+.pill.ok { background: var(--ok-soft); color: var(--ok); border-color: transparent; }
+.pill.bad { background: var(--bad-soft); color: var(--bad); border-color: transparent; }
+.pill.warn { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
+.pill.hot { background: var(--hot-soft); color: var(--hot); border-color: transparent; }
+.tbar { display: flex; height: 22px; border-radius: 6px; overflow: hidden; background: var(--soft); }
+.tbar span { display: flex; align-items: center; justify-content: center; font: 0.72rem var(--mono); color: #fff; min-width: 0; overflow: hidden; white-space: nowrap; }
+.tlegend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.78rem; color: var(--muted); }
+.tlegend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+
+.step { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; display: grid; min-width: 0; }
+.step > header { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.step > header .no { font: 600 0.78rem var(--mono); width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; color: #fff; }
+.step > header h3 { font-size: 0.95rem; margin: 0; }
+.step > header .time { margin-left: auto; font: 0.8rem var(--mono); color: var(--muted); }
+.step .body { padding: 12px 14px; display: grid; gap: 10px; min-width: 0; }
+.kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; font-size: 0.88rem; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; min-width: 0; word-break: break-word; }
+.note { font-size: 0.84rem; color: var(--muted); }
+
+.cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.col h4 { margin: 0 0 4px; font-size: 0.78rem; color: var(--muted); font-weight: 600; }
+.qhead { font-size: 0.86rem; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.qhead .txt { font-weight: 600; }
+ol.hits { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+ol.hits li { display: grid; grid-template-columns: 20px 62px minmax(0, 1fr); gap: 6px; font-size: 0.8rem; padding: 2px 6px; border-radius: 4px; align-items: baseline; }
+ol.hits li .r { color: var(--muted); font-family: var(--mono); font-size: 0.72rem; }
+ol.hits li .s { font-family: var(--mono); }
+ol.hits li .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+ol.hits li.final { background: var(--ok-soft); }
+ol.hits li.final .t { color: var(--fg); }
+ol.hits li.hl { outline: 1.5px solid var(--brand); }
+.qblock { display: grid; gap: 8px; padding-bottom: 10px; border-bottom: 1px dashed var(--line); }
+.qblock:last-child { border-bottom: 0; padding-bottom: 0; }
+
+table.sel { border-collapse: collapse; width: 100%; font-size: 0.85rem; }
+table.sel td, table.sel th { padding: 5px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+table.sel th { font-weight: 500; font-size: 0.76rem; color: var(--muted); }
+table.sel tr.dropped td { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--line); }
+table.sel tr:last-child td { border-bottom: 0; }
+.tw { overflow-x: auto; }
+.mark { font-weight: 700; }
+.mark.y { color: var(--ok); }
+.mark.n { color: var(--bad); }
+.org { font-size: 0.74rem; color: var(--muted); }
+
+.edges { display: grid; gap: 8px; }
+.edge { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; align-items: center; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); }
+.edge.picked { border-color: var(--hot); background: var(--hot-soft); }
+.edge .node { display: grid; gap: 1px; min-width: 0; }
+.edge .node .s { font: 600 0.86rem var(--mono); }
+.edge .node .t { font-size: 0.78rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.edge .node.right { text-align: right; }
+.edge .via { display: grid; justify-items: center; gap: 2px; font-size: 0.8rem; }
+.edge .via .c { font-weight: 600; color: var(--hot); white-space: nowrap; }
+.edge .via .line { width: 100%; min-width: 90px; height: 0; border-top: 2px solid var(--line); position: relative; }
+.edge.picked .via .line { border-color: var(--hot); }
+.edge .via .line::after { content: ""; position: absolute; right: -2px; top: -6px; border: 5px solid transparent; border-left: 7px solid var(--line); }
+.edge.picked .via .line::after { border-left-color: var(--hot); }
+.edge .mention { grid-column: 1 / -1; font-size: 0.8rem; color: var(--muted); border-left: 2px solid var(--line); padding-left: 8px; }
+.edge .tag { font: 0.72rem var(--mono); color: var(--muted); }
+
+ol.ev { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+ol.ev li { display: grid; grid-template-columns: 34px 70px minmax(0, 1fr); gap: 6px; font-size: 0.86rem; padding: 4px 8px; border-radius: 6px; background: var(--soft); align-items: baseline; }
+ol.ev li.cited { background: var(--brand-soft); }
+ol.ev li .n { font-family: var(--mono); font-weight: 600; }
+ol.ev li .s { font-family: var(--mono); }
+ol.ev li .gnote { grid-column: 3; font-size: 0.78rem; color: var(--hot); }
+.answer { white-space: pre-wrap; word-break: break-word; padding: 12px 14px; border-radius: 8px; background: var(--soft); line-height: 1.7; }
+.answer .cite { font: 600 0.78rem var(--mono); padding: 0 5px; border-radius: 4px; background: var(--brand-soft); color: var(--brand); }
+details summary { cursor: pointer; color: var(--muted); font-size: 0.84rem; }
+details pre { white-space: pre-wrap; word-break: break-word; font: 0.8rem/1.6 var(--mono); padding: 10px 12px; background: var(--soft); border-radius: 8px; max-height: 420px; overflow: auto; margin: 6px 0 0; }
+.err { padding: 12px 14px; border-radius: 8px; background: var(--bad-soft); color: var(--bad); }
+.spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; vertical-align: -2px; margin-right: 6px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+
+@media (max-width: 1100px) { .cols { grid-template-columns: 1fr; } }
+@media (max-width: 860px) {
+  .layout { grid-template-columns: 1fr; }
+  aside.side { position: static; max-height: none; border-right: 0; border-bottom: 1px solid var(--line); }
+  main { padding: 16px; }
+  .edge { grid-template-columns: 1fr; }
+  .edge .node.right { text-align: left; }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>추론 과정</h1>
+  <span class="model" id="model"></span>
+  <a href="/">채팅 화면으로 →</a>
+</header>
+<div class="layout">
+  <aside class="side">
+    <form id="form" class="row" style="display:grid;gap:12px">
+      <label class="f" for="question">질문
+        <textarea id="question" required placeholder="질문을 입력하고 Ctrl+Enter"></textarea>
+      </label>
+      <label class="f" for="org">기관 필터
+        <select id="org">
+          <option value="">자동 (질문에서 감지)</option>
+          <option>한국철도공사</option>
+          <option>서울교통공사</option>
+        </select>
+      </label>
+      <div class="checks">
+        <label><input type="checkbox" id="graph" checked> 그래프 확장</label>
+        <label><input type="checkbox" id="generate" checked> 답변까지 생성</label>
+        <label><input type="checkbox" id="followup"> 앞 질문에 이어서 (같은 대화)</label>
+      </div>
+      <div class="row">
+        <button class="btn primary" type="submit" id="run">실행</button>
+        <button class="btn" type="button" id="compare" title="같은 질문을 그래프 끔·켬으로 차례로 실행">끔/켬 비교</button>
+      </div>
+      <div class="session" id="session">대화: 새 대화</div>
+    </form>
+    <div>
+      <h2>예시 질문</h2>
+      <div class="examples" id="examples"></div>
+    </div>
+    <div>
+      <h2>이번 실행 기록</h2>
+      <div class="history" id="history"><span class="muted" style="font-size:0.82rem">아직 없음</span></div>
+    </div>
+  </aside>
+  <main id="out">
+    <div class="empty-state">
+      <strong>질문을 실행하면 단계별 중간 결과가 여기에 나옵니다.</strong>
+      <span>라우팅 → 질의 재작성 → 검색(dense·BM25·RRF) → 근거 선택 → 그래프 확장 → 답변 순서로, 각 단계가 무엇을 받고 무엇을 넘겼는지와 걸린 시간을 보여 줍니다.</span>
+      <span>LLM을 실제로 호출하므로 질문 하나에 몇 초 걸립니다. 채팅 화면과 대화 이력은 따로 쌓입니다.</span>
+    </div>
+  </main>
+</div>
+
+<script>
+const EXAMPLES = [
+  ["m01", "서울교통공사 구간에서 탈선으로 옆 선로까지 막았을 때 해야 하는 방호는 구체적으로 어떻게 하는 거야?"],
+  ["m10", "서울교통공사 구간에서 대용 폐색 방식으로 운전하다 역 밖에서 사고로 섰을 때 해야 하는 방호는 뭐고 어떻게 하는 거야?"],
+  ["m06", "지하 구간에서 관제사랑 무선 통신이 안 될 때 뒤따라오는 열차를 세우려면 뭘 설치해야 하고, 그건 어디에 어떻게 설치하는 거야?"],
+  ["c02", "정전으로 승강장에 오래 서 있게 되면 어떻게 해?"],
+  ["h09", "코레일 구간에서 전동차 문은 열렸는데 스크린도어만 안 열리면?"],
+  ["구어", "역 사이에 멈춰 있는데 정전이 오래가서 배터리가 걱정돼요"],
+];
+const STEP_COLOR = { rewrite: "--t-rewrite", retrieve: "--t-retrieve", select: "--t-select", graph: "--t-graph", answer: "--t-answer" };
+const STEP_NAME = { rewrite: "재작성", retrieve: "검색", select: "근거 선택", graph: "그래프", answer: "답변" };
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const sec = h => h.section_no || "—";
+let sessionId = null;
+const runs = [];
+
+$("#examples").innerHTML = EXAMPLES.map(([id, q], i) => `<button type="button" data-ex="${i}"><b>${esc(id)}</b>${esc(q)}</button>`).join("");
+$("#examples").addEventListener("click", e => {
+  const b = e.target.closest("[data-ex]"); if (!b) return;
+  $("#question").value = EXAMPLES[+b.dataset.ex][1]; $("#question").focus();
+});
+$("#question").addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) $("#form").requestSubmit(); });
+$("#followup").addEventListener("change", () => { if (!$("#followup").checked) setSession(null); });
+function setSession(sid) { sessionId = sid; $("#session").textContent = "대화: " + (sid ? sid.slice(0, 12) + "…" : "새 대화"); }
+
+async function trace(question, graph) {
+  const body = {
+    question, graph, generate: $("#generate").checked,
+    org: $("#org").value || null,
+    session_id: $("#followup").checked ? sessionId : null,
+  };
+  const r = await fetch("/debug/trace", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
+  const t = await r.json();
+  t._graphRequested = graph;
+  if ($("#followup").checked) setSession(t.session_id);
+  return t;
+}
+
+function busy(on, label) {
+  $("#run").disabled = $("#compare").disabled = on;
+  if (on) $("#out").innerHTML = `<div class="empty-state"><span><i class="spinner"></i>${esc(label)}</span></div>`;
+}
+async function go(compare) {
+  const q = $("#question").value.trim(); if (!q) return;
+  try {
+    if (compare) {
+      busy(true, "그래프 끔으로 실행 중…");
+      const off = await trace(q, false);
+      busy(true, "그래프 켬으로 실행 중…");
+      const on = await trace(q, true);
+      addRun({ q, pair: [off, on] });
+    } else {
+      busy(true, "실행 중… (LLM 호출 포함, 몇 초 걸립니다)");
+      addRun({ q, pair: [await trace(q, $("#graph").checked)] });
+    }
+  } catch (err) {
+    $("#out").innerHTML = `<div class="err">실행하지 못했습니다: ${esc(err.message)}<br>서버 로그와 Qdrant·Ollama 상태(/health)를 확인하세요.</div>`;
+  } finally { busy(false); }
+}
+$("#form").addEventListener("submit", e => { e.preventDefault(); go(false); });
+$("#compare").addEventListener("click", () => go(true));
+
+function addRun(run) {
+  runs.unshift(run);
+  renderHistory(0); show(0);
+}
+function renderHistory(cur) {
+  $("#history").innerHTML = runs.map((r, i) => {
+    const t = r.pair[r.pair.length - 1];
+    const tag = r.pair.length > 1 ? "비교" : (t.graph?.status === "added" ? "확장" : t.route.kind);
+    return `<button type="button" data-run="${i}" aria-current="${i === cur}"><b>${esc(tag)}</b>${esc(r.q.slice(0, 60))}</button>`;
+  }).join("");
+}
+$("#history").addEventListener("click", e => { const b = e.target.closest("[data-run]"); if (b) { renderHistory(+b.dataset.run); show(+b.dataset.run); } });
+
+function show(i) {
+  const run = runs[i];
+  if (run.pair.length === 1) { $("#out").innerHTML = render(run.pair[0]); return; }
+  const [off, on] = run.pair;
+  $("#out").innerHTML = compareSummary(off, on) + `<h2 style="margin:8px 0 0;font-size:1rem">그래프 켬 상세</h2>` + render(on);
+}
+
+function compareSummary(off, on) {
+  const secs = t => t.evidence.map(e => e.section_no);
+  const cited = t => t.cited_refs.map(n => t.evidence[n - 1]?.section_no);
+  const row = (label, t) => `<tr><td>${label}</td><td class="mono">${secs(t).map(esc).join(", ")}</td><td class="mono">${t.answer == null ? "—" : cited(t).map(esc).join(", ") || "없음"}</td><td class="mono">${t.timings.total.toFixed(2)}초</td></tr>`;
+  return `<section class="summary"><div class="q">${esc(on.question)}</div>
+    <div class="tw"><table class="sel"><thead><tr><th>그래프</th><th>최종 근거</th><th>인용</th><th>전체 시간</th></tr></thead>
+    <tbody>${row("끔", off)}${row("켬", on)}</tbody></table></div>
+    ${off.answer != null ? `<details><summary>끔 답변 보기</summary><div class="answer" style="margin-top:6px">${answerHtml(off.answer)}</div></details>` : ""}</section>`;
+}
+
+function answerHtml(a) { return esc(a).replace(/\[(\d{1,2}(?:\s*[-~,]\s*\d{1,2})*)\]/g, '<span class="cite">[$1]</span>'); }
+function timeOf(t, k) { return t.timings[k] != null ? `${t.timings[k].toFixed(2)}초` : ""; }
+function step(no, key, title, status, body, t) {
+  const color = STEP_COLOR[key] ? `var(${STEP_COLOR[key]})` : "var(--muted)";
+  return `<section class="step"><header><span class="no" style="background:${color}">${no}</span><h3>${title}</h3>${status || ""}<span class="time">${t ? timeOf(t, key) : ""}</span></header><div class="body">${body}</div></section>`;
+}
+function hitList(list, finalIds, n = 10) {
+  if (!list || !list.length) return '<p class="note">결과 없음</p>';
+  return `<ol class="hits">${list.slice(0, n).map((h, i) => `<li class="${finalIds.has(h.chunk_id) ? "final" : ""}" title="${esc(h.title)} · ${esc(h.org)} · ${h.score}"><span class="r">${i + 1}</span><span class="s">${esc(sec(h))}</span><span class="t">${esc(h.title)}</span></li>`).join("")}</ol>`;
+}
+
+function render(t) {
+  $("#model").textContent = t.model ? `모델 ${t.model}` : "";
+  const finalIds = new Set((t.evidence || []).map(e => e.chunk_id));
+  const kind = t.route.kind;
+  const parts = [];
+
+  // 요약
+  const steps = ["rewrite", "retrieve", "select", "graph", "answer"].filter(k => t.timings[k] != null);
+  const sum = steps.reduce((a, k) => a + t.timings[k], 0) || 1;
+  const gStatus = { added: ["hot", "엣지 따라감"], none_picked: ["", "후보는 있었으나 안 고름"], no_candidates: ["", "따라갈 엣지 없음"], parse_fail: ["bad", "그래프 단계 실패"], skipped: ["", "그래프 끔"], off: ["warn", "graph.json 없음"] }[t.graph?.status] || ["", ""];
+  parts.push(`<section class="summary">
+    <div class="q">${esc(t.question)}</div>
+    <div class="pills">
+      <span class="pill">경로 ${esc(kind)}</span>
+      ${t.history_turns ? `<span class="pill">앞 대화 ${t.history_turns}턴</span>` : ""}
+      ${t.found === true ? '<span class="pill ok">답 찾음</span>' : t.found === false ? '<span class="pill bad">NOT_FOUND</span>' : ""}
+      ${gStatus[1] ? `<span class="pill ${gStatus[0]}">${gStatus[1]}</span>` : ""}
+      <span class="pill mono">전체 ${t.timings.total.toFixed(2)}초</span>
+    </div>
+    ${steps.length ? `<div class="tbar" role="img" aria-label="단계별 소요 시간">${steps.map(k => `<span style="width:${(t.timings[k] / sum) * 100}%;background:var(${STEP_COLOR[k]})" title="${STEP_NAME[k]} ${t.timings[k]}초">${t.timings[k] / sum > 0.09 ? t.timings[k].toFixed(1) : ""}</span>`).join("")}</div>
+    <div class="tlegend">${steps.map(k => `<span><i style="background:var(${STEP_COLOR[k]})"></i>${STEP_NAME[k]} ${t.timings[k].toFixed(2)}초</span>`).join("")}</div>` : ""}
+  </section>`);
+
+  // 1. 라우팅
+  parts.push(step(1, "route", "라우팅", "", `<dl class="kv">
+    <dt>경로</dt><dd class="mono">${esc(kind)}</dd>
+    <dt>기관 힌트</dt><dd>${esc(t.route.org_hint || "없음")} ${t.route.org_hint ? '<span class="note">— 다른 기관 섹션을 순위에서 내림</span>' : ""}</dd>
+    ${t.route.error_codes.length ? `<dt>에러코드</dt><dd class="mono">${t.route.error_codes.map(esc).join(", ")}</dd>` : ""}
+    ${Object.keys(t.route.conditions).length ? `<dt>Qdrant 필터</dt><dd class="mono">${esc(JSON.stringify(t.route.conditions))}</dd>` : ""}
+  </dl>${kind === "meta" ? '<p class="note">챗봇 자신에 대한 질문이라 검색·LLM 없이 고정 답변을 냅니다.</p>' : kind === "clarify" ? '<p class="note">설비가 특정되지 않아 되묻습니다. "앞 질문에 이어서"를 켜고 설비명을 답하면 원래 질문과 이어집니다.</p>' : ""}`));
+
+  if (kind !== "meta" && kind !== "clarify") {
+    // 2. 재작성
+    const rw = t.rewrite;
+    const rwStatus = { ok: '<span class="pill ok">성공</span>', failed: '<span class="pill bad">실패 → 정규식 휴리스틱</span>', off: '<span class="pill warn">꺼짐</span>' }[t.rewrite_status] || "";
+    parts.push(step(2, "rewrite", "질의 재작성", rwStatus, `<dl class="kv">
+      <dt>원래 질문</dt><dd>${esc(t.question)}</dd>
+      ${rw ? `<dt>재작성 질의</dt><dd><b>${esc(rw.query)}</b></dd>
+      <dt>핵심어</dt><dd>${rw.keywords.map(k => `<span class="pill">${esc(k)}</span>`).join(" ") || "없음"}</dd>
+      <dt>후속 질문</dt><dd>${rw.followup ? "예 — 앞 질문을 검색어에 붙임" : "아니오"}</dd>` : ""}
+      <dt>LLM에 넘긴 질문</dt><dd>${esc(t.asked)}</dd>
+    </dl>`, t));
+
+    // 3. 검색
+    const qs = t.queries || [];
+    const blocks = (t.retrieval || []).map((r, i) => `<div class="qblock">
+      <div class="qhead"><span class="pill mono">질의 ${i + 1}</span><span class="txt">${esc(r.query)}</span>
+        <span class="note">${qs.length > 1 ? (i === 0 ? `원래 질문 · RRF 가중치 ${t.weights[0]}` : `재작성 · 가중치 ${t.weights[i]}`) : ""}</span></div>
+      <div class="cols">
+        <div class="col"><h4>Dense (bge-m3)</h4>${hitList(r.dense, finalIds)}</div>
+        <div class="col"><h4>BM25 (형태소·동의어)</h4>${hitList(r.bm25, finalIds)}</div>
+        <div class="col"><h4>RRF 합침</h4>${hitList(r.fused, finalIds)}</div>
+      </div></div>`).join("");
+    parts.push(step(3, "retrieve", "하이브리드 검색", `<span class="pill">${qs.length}개 질의</span>`, `${blocks}
+      <div class="qblock"><div class="qhead"><span class="txt">${qs.length > 1 ? "질의를 다시 RRF로 합친 " : ""}상위 ${t.merged.length}개 → 근거 선택으로</span></div>${hitList(t.merged, finalIds)}</div>
+      <p class="note">초록 = 최종 근거에 들어간 청크. 각 목록은 상위 10개까지 표시.</p>`, t));
+
+    // 4. 근거 선택
+    const picked = new Set((t.select.picked || []).map(h => h.chunk_id));
+    const selStatus = { ok: `<span class="pill ok">${picked.size}개 선택</span>`, fallback: '<span class="pill warn">실패·빈 선택 → 전체 통과</span>', off: '<span class="pill warn">꺼짐</span>' }[t.select.status];
+    parts.push(step(4, "select", "근거 선택", selStatus, `<div class="tw"><table class="sel"><thead><tr><th></th><th>섹션</th><th>제목</th><th>기관</th><th>RRF 점수</th></tr></thead><tbody>
+      ${t.merged.map(h => `<tr class="${picked.has(h.chunk_id) ? "" : "dropped"}"><td class="mark ${picked.has(h.chunk_id) ? "y" : "n"}">${picked.has(h.chunk_id) ? "✓" : "✕"}</td><td class="mono">${esc(sec(h))}</td><td>${esc(h.title)}</td><td class="org">${esc(h.org)}</td><td class="mono">${h.score}</td></tr>`).join("")}
+    </tbody></table></div><p class="note">상황·기관·주체가 맞는 근거만 최대 3개 고릅니다. 같은 섹션의 다른 청크는 함께 넘깁니다.</p>`, t));
+
+    // 5. 그래프 확장
+    const g = t.graph || {};
+    const added = new Set((g.added || []).map(a => a.from + ">" + a.to + ">" + a.concept));
+    const pickedIds = new Set(g.picked || []);
+    let gBody;
+    if (g.status === "off") gBody = '<p class="note">Data/using/graph.json이 없어 그래프 확장을 쓸 수 없습니다. <span class="mono">python scripts/build_graph.py</span>를 먼저 실행하세요.</p>';
+    else if (g.status === "skipped") gBody = '<p class="note">이번 실행에서 그래프 확장을 껐습니다.</p>';
+    else if (g.status === "no_candidates") gBody = '<p class="note">고른 근거에서 나가는 엣지가 없거나, 연결된 설명 섹션이 이미 근거에 있습니다. LLM을 부르지 않았습니다.</p>';
+    else gBody = `<div class="edges">${(g.candidates || []).map(c => {
+        const on = pickedIds.has(c.id) && added.has(c.from + ">" + c.to + ">" + c.concept);
+        return `<div class="edge ${on ? "picked" : ""}">
+          <div class="node"><span class="s">[${c.ref}] ${esc(c.from)}</span><span class="t">${esc(c.from_title)}</span></div>
+          <div class="via"><span class="c">${esc(c.concept)}</span><span class="line"></span><span class="tag">후보 ${c.id}${on ? " · LLM 선택" : ""}</span></div>
+          <div class="node right"><span class="s">${esc(c.to)}</span><span class="t">${esc(c.to_title)} · ${esc(c.to_org)}</span></div>
+          ${c.mention ? `<div class="mention">근거 [${c.ref}]에 나온 문장: "${esc(c.mention)}"</div>` : ""}
+        </div>`; }).join("")}</div>
+        <p class="note">왼쪽 근거가 이름만 부른 개념 → 그 개념을 설명하는 섹션. LLM이 고른 번호: <span class="mono">${esc(JSON.stringify(g.picked || []))}</span>${g.status === "parse_fail" ? " (JSON 파싱 실패로 원래 근거 사용)" : ""}</p>`;
+    const gPill = { added: `<span class="pill hot">${(g.added || []).length}개 덧붙임</span>`, none_picked: '<span class="pill">안 고름</span>', no_candidates: '<span class="pill">후보 없음</span>', parse_fail: '<span class="pill bad">실패</span>', skipped: '<span class="pill">끔</span>', off: '<span class="pill warn">사용 불가</span>' }[g.status] || "";
+    parts.push(step(5, "graph", "그래프 확장", gPill, gBody, t));
+  }
+
+  // 6. 최종 근거·답변
+  const cited = new Set(t.cited_refs || []);
+  const ev = (t.evidence || []).map(e => `<li class="${cited.has(e.ref) ? "cited" : ""}"><span class="n">[${e.ref}]</span><span class="s">${esc(sec(e))}</span><span>${esc(e.title)} <span class="org">${esc(e.org)}</span></span>${e.note ? `<span class="gnote">그래프: ${esc(e.note)}</span>` : ""}</li>`).join("");
+  parts.push(step(6, "answer", "답변", t.answer == null ? '<span class="pill">생성 안 함</span>' : `<span class="pill">인용 ${cited.size}개</span>`, `
+    ${ev ? `<ol class="ev">${ev}</ol><p class="note">파란 줄 = 답변에서 [n]으로 인용된 근거 (출처 카드로 나가는 것)</p>` : ""}
+    ${t.answer != null ? `<div class="answer">${answerHtml(t.answer)}</div>` : ""}
+    ${t.prompt ? `<details><summary>답변 LLM에 들어간 프롬프트 보기</summary><pre>${esc(t.prompt)}</pre></details>` : ""}
+    <details><summary>원본 trace JSON</summary><pre>${esc(JSON.stringify(t, null, 2))}</pre></details>`, t));
+  return parts.join("");
+}
+</script>
+</body>
+</html>

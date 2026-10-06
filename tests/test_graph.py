@@ -134,6 +134,40 @@ def test_service_tells_the_answer_step_what_the_added_evidence_explains():
     assert "— [1]의 '제1종 방호' 설명" in ex.llm.calls[-1][-1]["content"]
 
 
+def test_trace_records_each_step_for_the_debug_page():
+    class Retr:
+        def retrieve(self, query, rt, top_k=None, mode="hybrid", trace=None):
+            trace.append({"query": query, "dense": [], "bm25": [], "fused": []})
+            return [(SITUATION, 0.03)]
+
+    ex = expander(json.dumps({"ids": [1]}))
+    ex.llm.answer = "제1종 방호를 합니다 [1]. 200m 이상 [2]"
+    svc = ChatService(Retr(), ex.llm, expander=ex)
+    t = svc.trace("서울교통공사 인접선로 지장 시 방호 방법은?")
+    assert t["route"]["kind"] == "manual" and t["rewrite_status"] == "off"
+    assert [r["query"] for r in t["retrieval"]] == [t["queries"][0]]
+    assert t["graph"]["status"] == "added"
+    assert t["graph"]["candidates"][0]["concept"] == "제1종 방호"
+    assert t["graph"]["candidates"][0]["mention"].startswith("지장 지점의")
+    assert [e["section_no"] for e in t["evidence"]] == ["2.4.4.7", "2.4.4.1"]
+    assert t["evidence"][1]["note"] == "[1]의 '제1종 방호' 설명"
+    assert t["cited_refs"] == [1, 2] and t["found"] is True
+    assert {"rewrite", "retrieve", "graph", "answer", "total"} <= set(t["timings"])
+
+
+def test_trace_can_turn_the_graph_off_and_skip_generation():
+    class Retr:
+        def retrieve(self, *a, **k):
+            return [(SITUATION, 0.03)]
+
+    ex = expander(json.dumps({"ids": [1]}))
+    svc = ChatService(Retr(), ex.llm, expander=ex)
+    t = svc.trace("서울교통공사 인접선로 지장 시 방호 방법은?", use_graph=False, generate=False)
+    assert t["graph"]["status"] == "skipped" and ex.llm.calls == []
+    assert t["answer"] is None and [e["section_no"] for e in t["evidence"]] == ["2.4.4.7"]
+    assert svc.sessions.get(t["session_id"]) == []  # 답을 안 만들었으면 이력에도 남기지 않는다
+
+
 def test_multihop_judge_requires_every_hop_to_be_cited():
     item = {"hops": [["2.4.4.7"], ["2.4.4.1"]], "ok": [], "must": ["제1종", "200m"], "forbid": []}
     hits = [(SITUATION, 0.03), (KINDS, 0.0)]

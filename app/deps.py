@@ -73,8 +73,22 @@ def get_service() -> ChatService:
         return _service
 
 
+_debug_service: ChatService | None = None
+
+
+def get_debug_service() -> ChatService:
+    """디버그 화면(/debug)용. GRAPH_ON과 관계없이 graph.json이 있으면 그래프 확장을 붙여 두고 요청마다 켜고 끈다.
+    대화 이력은 채팅 화면과 따로 쌓인다."""
+    global _debug_service
+    with _lock:
+        if _debug_service is None:
+            _debug_service = build_service(graph=get_settings().graph_path.exists())
+        return _debug_service
+
+
 def reset_service() -> None:
     """재색인 후 BM25 인덱스를 다시 읽도록 초기화 (세션 이력도 초기화됨)."""
-    global _service
+    global _service, _debug_service
     with _lock:
         _service = None
+        _debug_service = None

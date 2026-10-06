@@ -76,6 +76,14 @@ class ChatResponse(BaseModel):
     model: str
 
 
+class TraceRequest(BaseModel):
+    question: str = Field(..., min_length=1, max_length=2000)
+    session_id: str | None = None
+    org: str | None = None
+    graph: bool = Field(default=True, description="그래프 확장 사용 (graph.json이 있을 때)")
+    generate: bool = Field(default=True, description="false면 근거까지만 만들고 답변 생성은 생략")
+
+
 class IngestResponse(BaseModel):
     files: list[str]
     chunks: int

@@ -68,18 +68,29 @@ class GraphExpander:
                 out.append((ref, ln))
         return out
 
-    def expand(self, question: str, hits: list[tuple[Chunk, float]]) -> tuple[list[tuple[Chunk, float]], dict[str, str]]:
-        """(근거 + 덧붙인 설명 섹션, chunk_id → 프롬프트에 적을 연결 설명). 실패하면 hits 그대로."""
+    def expand(
+        self, question: str, hits: list[tuple[Chunk, float]], trace: dict | None = None
+    ) -> tuple[list[tuple[Chunk, float]], dict[str, str]]:
+        """(근거 + 덧붙인 설명 섹션, chunk_id → 프롬프트에 적을 연결 설명). 실패하면 hits 그대로.
+
+        trace를 주면 후보 엣지, LLM이 고른 번호, 덧붙인 결과를 적는다 (디버그 화면)."""
         self.last = []
+        t = trace if trace is not None else {}
+        t.update(candidates=[], picked=[], added=[], status="no_candidates")
         cands = self.candidates(hits)
         if not cands:
             return hits, {}
         self.stats["calls"] += 1
         lines = []
         for i, (ref, ln) in enumerate(cands, 1):
-            dst = self.by_id[ln.dst]
-            where = mention_line(hits[ref - 1][0].text, ln.concept)
+            src, dst = hits[ref - 1][0], self.by_id[ln.dst]
+            where = mention_line(src.text, ln.concept)
             lines.append(f"[{i}] '{ln.concept}' — 근거에 나온 문장: \"{where}\"\n    설명 섹션: {dst.section_path or dst.section_title}")
+            t["candidates"].append({
+                "id": i, "ref": ref, "concept": ln.concept, "mention": where,
+                "from": src.section_no, "from_title": src.section_title,
+                "to": dst.section_no, "to_title": dst.section_title, "to_org": dst.org,
+            })
         messages = [
             {"role": "system", "content": HOP_PROMPT},
             {"role": "user", "content": f"질문: {question}\n\n후보:\n" + "\n".join(lines)},
@@ -89,7 +100,9 @@ class GraphExpander:
         except (json.JSONDecodeError, AttributeError, TypeError) as e:
             log.warning("그래프 확장 실패, 원래 근거만 사용: %s", e)
             self.stats["parse_fail"] += 1
+            t["status"] = "parse_fail"
             return hits, {}
+        t["picked"] = ids
 
         added, notes = [], {}
         for i in ids:
@@ -101,4 +114,5 @@ class GraphExpander:
                 notes[ln.dst] = f"[{ref}]의 '{ln.concept}' 설명"
                 self.last.append({"from": hits[ref - 1][0].section_no, "concept": ln.concept, "to": self.by_id[ln.dst].section_no})
         self.stats["added"] += len(added)
+        t.update(added=list(self.last), status="added" if added else "none_picked")
         return hits + added, notes

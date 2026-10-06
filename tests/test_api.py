@@ -19,7 +19,7 @@ def chunk(i: int) -> Chunk:
 
 
 class FakeRetriever:
-    def retrieve(self, query, rt, top_k=None, mode="hybrid"):
+    def retrieve(self, query, rt, top_k=None, mode="hybrid", trace=None):
         return [(chunk(1), 0.03), (chunk(2), 0.02), (chunk(3), 0.01)]
 
 
@@ -180,3 +180,13 @@ def test_vague_question_asks_back_then_joins_answer(client_with):
     svc = main.get_service()
     _, _, _, messages = svc.prepare("승강장 안전문", body["session_id"], None, None)
     assert "앞 질문: 설비가 고장났을 때 어떻게 대처해?" in messages[-1]["content"]
+
+
+def test_debug_page_and_trace_endpoint(monkeypatch):
+    svc = ChatService(FakeRetriever(), FakeLLM("1. 급보합니다 [2]"))
+    monkeypatch.setattr(main, "get_debug_service", lambda: svc)
+    c = TestClient(main.app)
+    assert c.get("/debug").status_code == 200
+    body = c.post("/debug/trace", json={"question": "화재 시 조치?", "graph": False}).json()
+    assert body["route"]["kind"] == "manual" and body["cited_refs"] == [2]
+    assert body["graph"]["status"] == "off" and body["graph_available"] is False

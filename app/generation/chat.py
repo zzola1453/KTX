@@ -1,5 +1,6 @@
 import re
 import threading
+import time
 import uuid
 from collections import OrderedDict, deque
 from collections.abc import Iterator
@@ -7,7 +8,7 @@ from collections.abc import Iterator
 from app.config import get_settings
 from app.generation.llm import LLM
 from app.generation.prompts import CLARIFY_ANSWER, NOT_FOUND, SYSTEM_PROMPT, build_user_prompt, meta_answer
-from app.retrieval.hybrid import HybridRetriever
+from app.retrieval.hybrid import HybridRetriever, brief
 from app.retrieval.router import DOMAIN_RE, route
 from app.schemas import Chunk, Source
 
@@ -92,6 +93,19 @@ def to_sources(cited: list[tuple[Chunk, float]], hits: list[tuple[Chunk, float]]
     ]
 
 
+class _Lap:
+    """trace["timings"]에 단계별 소요 시간(초)을 적는다."""
+
+    def __init__(self, trace: dict):
+        self.timings = trace.setdefault("timings", {})
+        self.t = time.perf_counter()
+
+    def __call__(self, name: str) -> None:
+        now = time.perf_counter()
+        self.timings[name] = round(now - self.t, 3)
+        self.t = now
+
+
 class ChatService:
     def __init__(
         self,
@@ -118,13 +132,16 @@ class ChatService:
             return f"{prev[-1]} {question}"
         return question
 
-    def search_queries(self, question: str, history: list[dict]) -> tuple[str, list[str]]:
+    def search_queries(self, question: str, history: list[dict], trace: dict | None = None) -> tuple[str, list[str]]:
         """(앞 질문을 붙인 질문, 검색할 질의 목록). 평가 스크립트도 이걸로 검색 경로를 재현한다.
 
         재작성이 성공하면 원래 질문(후속이면 앞 질문 포함)과 재작성 질의를 둘 다 검색해 RRF로 합친다.
         재작성만 쓰면 LLM이 지어낸 말("역에 서 있다"→"터널")에 끌려가고, 이미 매뉴얼 용어로 쓴 질문이 오히려 내려간다.
         """
         rw = self.rewriter.rewrite(question, history) if self.rewriter is not None else None
+        if trace is not None:
+            trace["rewrite"] = None if rw is None else {"query": rw.query, "keywords": rw.keywords, "followup": rw.followup}
+            trace["rewrite_status"] = "off" if self.rewriter is None else ("ok" if rw else "failed")
         if rw is None:
             sq = self._search_query(question, history)
             return sq, [sq]
@@ -137,29 +154,58 @@ class ChatService:
         """search_queries 결과용 RRF 가중치: [원래 질문, 재작성 질의]"""
         return [get_settings().rewrite_orig_weight] + [1.0] * (len(queries) - 1)
 
-    def prepare(self, question: str, session_id: str | None, top_k: int | None, org: str | None):
+    def prepare(
+        self,
+        question: str,
+        session_id: str | None,
+        top_k: int | None,
+        org: str | None,
+        trace: dict | None = None,
+        use_graph: bool = True,
+    ):
+        """trace를 주면 단계별 중간 결과와 소요 시간을 적는다 (디버그 화면). use_graph=False면 그래프 확장을 건너뛴다."""
         sid = session_id or uuid.uuid4().hex
         history = self.sessions.get(sid)
+        t = trace if trace is not None else {}
+        lap = _Lap(t)
         rt = route(question, org)
+        t["history_turns"] = len(history) // 2
         if rt.kind == "meta":
             # 챗봇 자신에 대한 질문은 검색·생성을 건너뛴다. 세션 이력에도 남기지 않는다.
             # (_search_query가 직전 질문을 검색어에 붙이므로 다음 질문의 검색어가 오염된다)
             return sid, rt, [], []
         if rt.kind == "clarify":
             return sid, rt, [], []
-        sq, queries = self.search_queries(question, history)
+        sq, queries = self.search_queries(question, history, t if trace is not None else None)
+        lap("rewrite")
+        # trace를 받지 않는 가짜 검색기(테스트)도 쓰므로 trace가 있을 때만 넘긴다
+        rtrace = {"trace": t.setdefault("retrieval", [])} if trace is not None else {}
         if len(queries) == 1:
-            hits = self.retriever.retrieve(queries[0], rt, top_k)
+            hits = self.retriever.retrieve(queries[0], rt, top_k, **rtrace)
         else:
-            hits = self.retriever.retrieve_many(queries, rt, top_k, self.query_weights(queries))
+            hits = self.retriever.retrieve_many(queries, rt, top_k, self.query_weights(queries), **rtrace)
+        t.update(search_question=sq, queries=queries, weights=self.query_weights(queries), merged=brief(hits))
+        lap("retrieve")
         # 작은 모델(7b)은 대화 이력을 보고도 "그럼 서울교통공사는?"이 무엇을 묻는지 잇지 못해 NOT_FOUND로 답한다.
         # 후속 질문이면 앞 질문을 질문 칸에 함께 적어 준다. 근거 선택도 같은 이유로 이 문장을 본다.
         asked = question if sq == question else f"{question} (앞 질문: {sq[: -len(question) - 1]})"
+        t["asked"] = asked
         if self.selector is not None:
+            before = dict(self.selector.stats)
             hits = self.selector.select(asked, hits)
+            fell_back = any(self.selector.stats[k] != before[k] for k in ("parse_fail", "empty"))
+            t["select"] = {"status": "fallback" if fell_back else "ok", "picked": brief(hits)}
+            lap("select")
+        else:
+            t["select"] = {"status": "off", "picked": brief(hits)}
         notes = {}
-        if self.expander is not None:
-            hits, notes = self.expander.expand(question, hits)
+        if self.expander is not None and use_graph:
+            gtrace = {"trace": t.setdefault("graph", {})} if trace is not None else {}
+            hits, notes = self.expander.expand(question, hits, **gtrace)
+            lap("graph")
+        else:
+            t["graph"] = {"status": "off" if self.expander is None else "skipped"}
+        t["notes"] = notes
         messages = [
             {"role": "system", "content": SYSTEM_PROMPT},
             *history,
@@ -196,3 +242,40 @@ class ChatService:
             self.sessions.append(sid, question, "".join(buf))
 
         return sid, rt, hits, gen()
+
+    def trace(
+        self,
+        question: str,
+        session_id: str | None = None,
+        org: str | None = None,
+        use_graph: bool = True,
+        generate: bool = True,
+    ) -> dict:
+        """개발자용 디버그 화면(/debug)이 쓰는 한 번의 질의 기록. 답변 경로는 answer()와 같다.
+
+        generate=False면 근거까지만 만들고 LLM 답변·세션 기록은 생략한다."""
+        t: dict = {"question": question}
+        start = time.perf_counter()
+        sid, rt, hits, messages = self.prepare(question, session_id, None, org, trace=t, use_graph=use_graph)
+        t["session_id"] = sid
+        t["route"] = {"kind": rt.kind, "org_hint": rt.org_hint, "error_codes": rt.error_codes, "conditions": rt.conditions}
+        answer = None
+        if rt.kind == "meta":
+            answer = meta_answer(question)
+        elif rt.kind == "clarify":
+            answer = CLARIFY_ANSWER
+            self.sessions.append(sid, question, answer)
+        elif generate:
+            lap = _Lap(t)
+            answer = self.llm.chat(messages)
+            lap("answer")
+            self.sessions.append(sid, question, answer)
+        notes = t.get("notes", {})
+        t["evidence"] = [{**b, "ref": i, "note": notes.get(b["chunk_id"])} for i, b in enumerate(brief(hits), 1)]
+        t["prompt"] = messages[-1]["content"] if messages else ""
+        t["answer"] = answer
+        t["found"] = None if answer is None else is_found(answer)
+        t["cited_refs"] = [] if answer is None else sorted(n for n in cite_numbers(answer) if 1 <= n <= len(hits))
+        t["model"] = self.llm.model
+        t["timings"]["total"] = round(time.perf_counter() - start, 3)
+        return t

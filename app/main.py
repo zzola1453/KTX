@@ -13,11 +13,11 @@ from fastapi.staticfiles import StaticFiles
 from sse_starlette.sse import EventSourceResponse
 
 from app.config import get_settings
-from app.deps import get_service, reset_service
+from app.deps import get_debug_service, get_service, reset_service
 from app.generation.chat import cited_hits, is_found, to_sources
 from app.ingest import pipeline
 from app.retrieval.vector_store import VectorStore
-from app.schemas import ChatRequest, ChatResponse, IngestResponse
+from app.schemas import ChatRequest, ChatResponse, IngestResponse, TraceRequest
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -56,6 +56,21 @@ app.mount("/files", StaticFiles(directory=get_settings().raw_dir, check_dir=Fals
 @app.get("/", include_in_schema=False)
 def index() -> FileResponse:
     return FileResponse(STATIC_DIR / "index.html")
+
+
+@app.get("/debug", include_in_schema=False)
+def debug_page() -> FileResponse:
+    """개발자용 추론 과정 화면"""
+    return FileResponse(STATIC_DIR / "debug.html")
+
+
+@app.post("/debug/trace")
+async def debug_trace(req: TraceRequest) -> dict:
+    """질문 하나를 돌리며 라우팅·재작성·검색·근거 선택·그래프 확장·답변의 중간 결과를 돌려준다."""
+    svc = get_debug_service()
+    t = await run_in_threadpool(svc.trace, req.question, req.session_id, req.org, req.graph, req.generate)
+    t["graph_available"] = svc.expander is not None
+    return t
 
 
 @app.get("/health")

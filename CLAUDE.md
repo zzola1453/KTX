@@ -86,6 +86,7 @@ pytest tests/test_chunker.py::test_이름          # 단일 테스트
 빌드 도구·외부 CDN 없는 순수 HTML/CSS/JS(사내망 대비). `GET /`가 `index.html`을 주고, `/chat/stream` SSE를 `fetch`로 직접 파싱한다(EventSource는 POST 불가).
 - 대화 목록은 브라우저 localStorage(`ko-chat:v1`), 대화 맥락은 서버 세션(`session_id`)에 있다. 서버를 재시작하면 목록은 남지만 맥락은 끊긴다.
 - 답변의 `[n]` 칩은 `Source.ref`로 출처 카드와 연결된다. 출처 카드는 `/files/<원본>#page=N`으로 원문 PDF 쪽을 연다(`/files`는 `Data/raw` 정적 마운트).
+- `GET /debug`는 개발자용 추론 과정 화면(`debug.html`)이다. `POST /debug/trace`가 `ChatService.trace()`로 단계별 중간 결과(재작성, 검색기별 순위, 근거 선택, 그래프 후보·선택 엣지, 프롬프트, 소요 시간)를 돌려준다. `get_debug_service()`는 `GRAPH_ON`과 관계없이 `graph.json`이 있으면 그래프를 붙여 두고 요청마다 켜고 끈다. 단계를 추가하면 `prepare()`의 `trace` 기록과 화면도 함께 고칠 것.
 - `found=false`면 '찾을 수 없음' 박스로 표시한다. 마크다운은 `app.js`의 `renderMarkdown`이 번호/글머리 목록·굵게·`※` 주의 문구만 처리한다.
 
 ### 색인 경로 (`app/ingest/pipeline.py`)
