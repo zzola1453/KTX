@@ -13,11 +13,13 @@ dependencies = [
     "ollama",
     "kiwipiepy",
     "rank-bm25",
+    "python-docx",
 ]
 
 [project.optional-dependencies]
 rerank = ["sentence-transformers"]
 dev = ["pytest", "httpx"]
+stt = ["faster-whisper", "python-multipart"]
 
 [build-system]
 requires = ["setuptools>=68"]
@@ -27,7 +29,7 @@ build-backend = "setuptools.build_meta"
 include = ["app*"]
 
 [tool.setuptools.package-data]
-app = ["static/*"]
+app = ["static/*", "templates/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

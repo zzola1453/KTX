@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>훈련 · 코레일챗</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23005bac'/%3E%3Ctext x='16' y='21' font-family='sans-serif' font-size='14' font-weight='700' fill='white' text-anchor='middle'%3Eko%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="page">
+  <header class="page-head">
+    <a class="brand" href="/" aria-label="코레일챗 홈"><span class="logo">ko</span><span class="brand-text"><strong>코레일챗</strong><small>ko-chat</small></span></a>
+    <nav class="page-nav" aria-label="페이지">
+      <a href="/">채팅</a><a href="/library">자료실</a><a href="/training" aria-current="page">훈련</a><a href="/admin">통계</a>
+    </nav>
+    <button class="icon-btn" id="themeToggle" aria-label="화면 테마 전환" title="테마 전환"><svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
+    <label class="user-field"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><input id="userName" maxlength="50" placeholder="이름 또는 사번" aria-label="이름 또는 사번" autocomplete="off"></label>
+  </header>
+  <main class="page-body">
+    <div class="wrap">
+      <h1>비상 조치 훈련</h1>
+      <p class="lead">상황을 읽고 조치 순서를 직접 적어 보세요. 매뉴얼 기준으로 채점하고 빠진 단계를 알려줍니다.</p>
+      <div class="seg" id="diffFilter" role="group" aria-label="난이도"></div>
+      <div class="scenarios" id="scenarios"><p class="muted">불러오는 중…</p></div>
+      <section class="card drill" id="drill" hidden>
+        <div class="drill-head"><h2 id="drillTitle"></h2><span class="badge" id="drillDiff"></span></div>
+        <p class="situation" id="drillSituation"></p>
+        <form id="answerForm">
+          <label class="field">내 조치 순서
+            <textarea id="answer" rows="7" maxlength="4000" placeholder="1) 관제에 보고한다&#10;2) …" required></textarea>
+          </label>
+          <button type="submit" class="btn" id="gradeBtn">채점하기</button>
+        </form>
+        <div id="result"></div>
+      </section>
+    </div>
+  </main>
+</div>
+<script src="/static/common.js"></script>
+<script src="/static/training.js"></script>
+</body>
+</html>

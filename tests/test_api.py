@@ -36,6 +36,16 @@ class FakeLLM:
         yield from self.answer.split(" ")
 
 
+@pytest.fixture(autouse=True)
+def tmp_logs(monkeypatch, tmp_path):
+    """감사 로그·피드백을 실제 Data/using 대신 임시 폴더에 쓴다."""
+    from app.services import logs
+
+    monkeypatch.setattr(logs, "audit_path", lambda: tmp_path / "audit.jsonl")
+    monkeypatch.setattr(logs, "feedback_path", lambda: tmp_path / "feedback.jsonl")
+    return tmp_path
+
+
 @pytest.fixture
 def client_with(monkeypatch):
     def make(answer: str) -> TestClient:
@@ -180,3 +190,58 @@ def test_vague_question_asks_back_then_joins_answer(client_with):
     svc = main.get_service()
     _, _, _, messages = svc.prepare("승강장 안전문", body["session_id"], None, None)
     assert "앞 질문: 설비가 고장났을 때 어떻게 대처해?" in messages[-1]["content"]
+
+
+def test_report_request_creates_word_file(client_with, monkeypatch, tmp_path):
+    import io
+
+    from docx import Document
+
+    from app.generation import report
+
+    monkeypatch.setattr(report, "reports_dir", lambda: tmp_path)
+    c = client_with("# 열차 화재 조치 보고서\n## 3. 조치 절차\n1. **관제사**에게 급보함 [2]")
+    body = c.post("/chat", json={"question": "열차 화재 조치 보고서 작성해줘"}).json()
+    assert body["route"] == "report" and body["file"]["title"] == "열차 화재 조치 보고서"
+
+    r = c.get(f"/reports/{body['file']['id']}/docx")
+    assert r.status_code == 200 and ".docx" in r.headers["content-disposition"]
+    paras = [p.text for p in Document(io.BytesIO(r.content)).paragraphs]
+    assert "1. 관제사에게 급보함 [2]" in paras and any(p.startswith("[2] 2.3.4.2 화재") for p in paras)
+    # '3. 매뉴얼상 조치 기준'은 모델 요약이 아니라 근거 원문 그대로
+    assert "3. 매뉴얼상 조치 기준" in paras and "본문 1" in paras and "본문 3" in paras
+
+    assert c.get("/reports/../../etc/docx").status_code == 404
+    assert c.get("/reports/" + "0" * 32 + "/docx").status_code == 404
+
+
+def test_report_not_found_or_no_topic_makes_no_file(client_with):
+    c = client_with(NOT_FOUND)
+    assert c.post("/chat", json={"question": "열차 화재 보고서 써줘"}).json()["file"] is None
+    # 대화 이력도 주제도 없으면 무엇에 대한 보고서인지 되묻는다
+    body = c.post("/chat", json={"question": "보고서 작성해줘"}).json()
+    assert body["route"] == "clarify" and body["file"] is None
+
+
+def test_report_keeps_only_listed_citations():
+    from app.generation.report import report_body
+    from app.schemas import Source
+
+    src = Source(ref=1, chunk_id="x", source_file="a.pdf", section_no="2.3", section_title="화재", section_path="",
+                 page_start=5, page_end=5, page_label=None, org="공통", score=0, snippet="")
+    md = report_body("# 제목\n1. 급보 [1-1]\n2. 대피 [2-3]\n※ 모델이 붙인 주의", [src])
+    assert md.startswith("1. 급보 [1]") and "[2" not in md.split("## 참고 근거")[0] and "모델이 붙인" not in md
+
+
+def test_report_fills_korail_template(tmp_path, monkeypatch):
+    from datetime import datetime
+
+    from app.generation import report
+
+    monkeypatch.setattr(report, "reports_dir", lambda: tmp_path)
+    f = report.save_report("# 사상 사고 발생 보고\n## 1. 발생 개요\n- 일시: 오늘 16:00경", [], now=datetime(2026, 10, 14, 17, 5))
+    md = next(tmp_path.glob("*/*.md")).read_text(encoding="utf-8")
+    assert f["title"] == "사상 사고 발생 보고" and "{{" not in md
+    assert "| 결재 | 담당 | 팀장 | 사업소장 |" in md       # F01 장애보고서 양식의 결재란
+    assert "| 보고일시 | 2026. 10. 14.(수) 17:05 |" in md     # 날짜는 모델이 아니라 서버가 채움
+    assert "# 사상 사고 발생 보고" in md and "## 1. 발생 개요" in md and "- 일시: 오늘 16:00경" in md

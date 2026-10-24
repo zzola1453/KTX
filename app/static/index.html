@@ -23,7 +23,17 @@
       <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
       새 채팅
     </button>
+    <nav class="side-links" aria-label="바로가기">
+      <a href="/library"><svg viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2zM4 17a2 2 0 0 1 2-2h12"/></svg>자료실</a>
+      <a href="/training"><svg viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5zM7 10.5V16c0 1.5 2.5 3 5 3s5-1.5 5-3v-5.5"/></svg>훈련</a>
+      <a href="/admin"><svg viewBox="0 0 24 24"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>통계</a>
+      <button type="button" id="handoverBtn"><svg viewBox="0 0 24 24"><path d="M7 7h11l-3-3M17 17H6l3 3"/></svg>교대 인수인계서</button>
+    </nav>
     <nav class="history" id="history" aria-label="대화 목록"></nav>
+    <label class="user-field">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
+      <input id="userName" maxlength="50" placeholder="이름 또는 사번" aria-label="사용자 이름 또는 사번" autocomplete="off">
+    </label>
     <div class="sidebar-foot">
       <div class="status" id="status"><span class="dot"></span><span class="status-text">서버 확인 중…</span></div>
       <button class="icon-btn" id="themeToggle" aria-label="화면 테마 전환" title="테마 전환">
@@ -47,14 +57,38 @@
     <section class="thread" id="thread" aria-live="polite"></section>
 
     <div class="composer-wrap">
+      <div class="attach-preview" id="attachPreview" hidden>
+        <img alt="첨부할 사진">
+        <button type="button" class="icon-btn" id="attachRemove" aria-label="사진 빼기" title="사진 빼기">
+          <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
       <form class="composer" id="composer">
+        <button type="button" class="icon-btn tool" id="attachBtn" aria-label="사진 첨부" title="사진 첨부">
+          <svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+        </button>
+        <input type="file" id="photoInput" accept="image/*" capture="environment" hidden>
         <textarea id="input" rows="1" placeholder="설비 고장·비상 조치에 대해 물어보세요" maxlength="2000" autocomplete="off"></textarea>
+        <button type="button" class="icon-btn tool" id="micBtn" aria-label="음성으로 입력" title="음성 입력" hidden>
+          <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+        </button>
         <button type="submit" class="send" id="send" aria-label="보내기" disabled>
           <svg class="i-send" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
           <svg class="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>
         </button>
       </form>
-      <p class="disclaimer">코레일챗은 사내 매뉴얼 근거로만 답합니다. 현장 규정과 관제 지시를 우선하십시오.</p>
+      <div class="composer-meta">
+        <select id="formSel" class="form-sel" aria-label="보고서 양식" title="보고서 요청 시 쓸 양식">
+          <option value="">양식 자동</option>
+          <option value="F01">F01 장애보고서</option>
+          <option value="F02">F02 사고경위서</option>
+          <option value="F03">F03 일일점검일지</option>
+          <option value="F04">F04 선로작업계획서</option>
+          <option value="F05">F05 교대인수인계서</option>
+        </select>
+        <button type="button" class="meta-btn" id="micSettingsBtn" hidden>마이크 설정</button>
+        <p class="disclaimer">사내 매뉴얼 근거로만 답합니다. 현장 규정과 관제 지시를 우선하십시오.</p>
+      </div>
     </div>
   </main>
 </div>
@@ -66,6 +100,66 @@
     <div class="modal-actions">
       <button type="submit" value="cancel">취소</button>
       <button type="submit" value="ok" class="danger" id="confirmOk">삭제</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="modal preview-modal" id="previewModal" aria-labelledby="previewTitle">
+  <div class="preview-head">
+    <h2 id="previewTitle">보고서</h2>
+    <a class="file-btn primary" id="previewDocx" download>Word 다운로드</a>
+    <a class="file-btn" id="previewMd" download>.md</a>
+    <button type="button" class="icon-btn" id="previewClose" aria-label="미리보기 닫기">
+      <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
+  <div class="preview-body"><article class="paper answer" id="previewPaper"></article></div>
+</dialog>
+
+<dialog class="modal image-modal" id="imageModal" aria-label="그림 크게 보기">
+  <button type="button" class="icon-btn" id="imageClose" aria-label="닫기">
+    <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+  </button>
+  <img id="imageView" alt="근거 그림">
+</dialog>
+
+<dialog class="modal" id="handoverModal" aria-labelledby="handoverTitle">
+  <form class="modal-box" id="handoverForm">
+    <h2 id="handoverTitle">교대 인수인계서 만들기</h2>
+    <p>인계할 대화를 고르세요. 질문·답변을 요약해 F05 양식으로 만듭니다.</p>
+    <div class="pick-list" id="handoverList"></div>
+    <div class="field-row">
+      <label class="field">인계자<input name="from" maxlength="50" autocomplete="off"></label>
+      <label class="field">인수자<input name="to" maxlength="50" autocomplete="off"></label>
+    </div>
+    <label class="field">메모<textarea name="note" rows="2" maxlength="2000" placeholder="특이사항·미결 사항"></textarea></label>
+    <p class="error" id="handoverErr" hidden></p>
+    <div class="modal-actions">
+      <button type="button" id="handoverCancel">취소</button>
+      <button type="submit" class="primary">만들기</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="modal" id="micModal" aria-labelledby="micTitle">
+  <form method="dialog" class="modal-box">
+    <h2 id="micTitle">마이크 설정</h2>
+    <p>말해 보면서 아래 막대가 움직이는지 확인하세요.</p>
+    <label class="field">마이크<select id="micDevice"><option value="">기본 마이크</option></select></label>
+    <div class="mic-meter" aria-hidden="true"><span id="micLevel"></span><i id="micThresh"></i></div>
+    <p class="mic-hint" id="micHint">입력 음량을 확인하는 중…</p>
+    <label class="check"><input type="checkbox" id="micAutoStop"> 말을 멈추면 자동으로 끝내기</label>
+    <label class="field">멈춘 뒤 기다릴 시간
+      <select id="micSilence">
+        <option value="1000">1초</option>
+        <option value="1500">1.5초</option>
+        <option value="2000">2초</option>
+        <option value="3000">3초</option>
+      </select>
+    </label>
+    <label class="check"><input type="checkbox" id="micAutoSend"> 인식되면 바로 질문 보내기</label>
+    <div class="modal-actions">
+      <button type="submit" class="primary">닫기</button>
     </div>
   </form>
 </dialog>
@@ -84,6 +178,7 @@
   </div>
 </template>
 
+<script src="/static/common.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

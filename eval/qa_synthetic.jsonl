@@ -1,0 +1,67 @@
+{"id": "s01", "question": "판토 안 올라가요", "gold": ["M01 2.1"], "keywords": ["보조 공기압축기", "MR"]}
+{"id": "s02", "question": "KH-300 판토그래프 상승이 안 될 때 조치 절차 알려줘", "gold": ["M01 2.1"], "keywords": ["보조 공기압축기", "반대편"]}
+{"id": "s03", "question": "운행 중에 판토 쪽에서 펑 소리 나고 섬광이 보였어", "gold": ["M01 2.2"], "keywords": ["하강", "정차"]}
+{"id": "s04", "question": "VCB 트립됐는데 어떻게 재투입해?", "gold": ["M01 2.3"], "keywords": ["10초", "VCB"]}
+{"id": "s05", "question": "주변압기 유온 경보 떴어요", "gold": ["M01 2.4"], "keywords": ["95", "5단"]}
+{"id": "s06", "question": "주변환장치 CI 몇 대 차단하면 속도제한이 얼마야?", "gold": ["M01 3.1"], "keywords": ["250", "170"]}
+{"id": "s07", "question": "견인전동기 온도 경보 170도 떴어", "gold": ["M01 3.2"], "keywords": ["노치", "송풍기"]}
+{"id": "s08", "question": "견인 차단 대수가 4대면 최고속도 몇이야", "gold": ["M01 3.3"], "keywords": ["120"]}
+{"id": "s09", "question": "MR 압력이 계속 떨어져요 공기압축기 고장인 듯", "gold": ["M01 4.2"], "keywords": ["8.0", "누설"]}
+{"id": "s10", "question": "제동이 안 풀려요", "gold": ["M01 4.3"], "keywords": ["완해", "차단코크"]}
+{"id": "s11", "question": "비상제동 걸린 뒤에 완해가 안 됨", "gold": ["M01 4.4"], "keywords": ["60초"]}
+{"id": "s12", "question": "제동 차단코크 닫는 방법", "gold": ["M01 4.5"], "keywords": ["90", "직각"]}
+{"id": "s13", "question": "고속차량 출입문이 안 닫혀요", "gold": ["M01 5.1"], "keywords": ["격리", "재취급"]}
+{"id": "s14", "question": "정전돼서 열차 출입문을 손으로 열어야 하는데 어떻게 해", "gold": ["M01 5.2"], "keywords": ["비상 핸들", "90"]}
+{"id": "s15", "question": "객실 에어컨이 고장났어요", "gold": ["M01 5.3"], "keywords": ["재기동", "송풍"]}
+{"id": "s16", "question": "운행 중 객실 화재감지 경보가 울리면?", "gold": ["M01 5.4"], "keywords": ["터널", "승무원"]}
+{"id": "s17", "question": "승객이 객실 비상통화장치로 호출했어", "gold": ["M01 5.5"], "keywords": ["통화", "구급차"]}
+{"id": "s18", "question": "SIV 고장 나면 연장급전 어떻게 해", "gold": ["M01 6.1"], "keywords": ["리셋", "연장급전"]}
+{"id": "s19", "question": "축전지 전압 떨어지면 몇 분 버틸 수 있어?", "gold": ["M01 6.2"], "keywords": ["45분"]}
+{"id": "s20", "question": "구원연결 할 때 구원열차는 몇 km/h로 접근해", "gold": ["M01 6.3"], "keywords": ["5 km/h", "30m"]}
+{"id": "s21", "question": "전차썬이 끊어졌어요", "gold": ["M02 2.1"], "keywords": ["8m", "단전"]}
+{"id": "s22", "question": "전차선 처짐이 100mm 넘으면 서행 몇이야", "gold": ["M02 2.2"], "keywords": ["30km/h"]}
+{"id": "s23", "question": "전차선에 비닐이 걸렸어", "gold": ["M02 2.3"], "keywords": ["단전", "절연 갈고리"]}
+{"id": "s24", "question": "애자에 섬락 흔적이 있으면 어떻게 해", "gold": ["M02 2.4"], "keywords": ["1,000"]}
+{"id": "s25", "question": "전차선 작업 전에 단전 접지 순서", "gold": ["M02 1.3"], "keywords": ["검전기", "레일측"]}
+{"id": "s26", "question": "급전 차단기 재폐로 실패했을 때 조치", "gold": ["M02 3.3"], "keywords": ["1회", "SSP"]}
+{"id": "s27", "question": "역사 정전됐는데 비상발전기가 안 돌아", "gold": ["M02 4.2", "M02 4.1"], "keywords": ["수동", "10초"]}
+{"id": "s28", "question": "변전소 수전 차단기가 트립됐어", "gold": ["M02 3.2"], "keywords": ["가스계전기"]}
+{"id": "s29", "question": "선로전환기 전환이 안돼요", "gold": ["M03 2.1"], "keywords": ["퓨즈", "선로차단"]}
+{"id": "s30", "question": "선로 전한기 수동으로 돌리는 법", "gold": ["M03 2.3"], "keywords": ["수동핸들", "클램프"]}
+{"id": "s31", "question": "선로전환기 텅레일 밀착 불량", "gold": ["M03 2.2"], "keywords": ["4mm", "이물질"]}
+{"id": "s32", "question": "궤도회로 낙하 떴을 때 조치", "gold": ["M03 3.1"], "keywords": ["25km/h", "주의운전"]}
+{"id": "s33", "question": "레일본드 떨어진 거 응급조치", "gold": ["M03 3.2"], "keywords": ["응급 본드", "7일"]}
+{"id": "s34", "question": "신호기 불이 꺼져 있으면 어떻게 운전해", "gold": ["M03 4.1", "M03 1.3"], "keywords": ["정차", "25km/h"]}
+{"id": "s35", "question": "ATP 발리스 고장이면 기관사는 뭐 해야 돼", "gold": ["M03 4.2"], "keywords": ["지상장치 고장"]}
+{"id": "s36", "question": "연동장치 다운됐어", "gold": ["M03 4.3"], "keywords": ["예비계", "대용"]}
+{"id": "s37", "question": "대용폐색 시행 절차", "gold": ["M03 5.1"], "keywords": ["운전허가증"]}
+{"id": "s38", "question": "수신호 야간에는 뭘로 해", "gold": ["M03 5.2"], "keywords": ["녹색등", "적색등"]}
+{"id": "s39", "question": "레일이 부러졌어요", "gold": ["M04 2.1"], "keywords": ["50mm", "이음매판"]}
+{"id": "s40", "question": "장대레일 좌굴 발견했어", "gold": ["M04 3.2"], "keywords": ["운행", "물"]}
+{"id": "s41", "question": "궤간 틀림이 15mm 넘으면?", "gold": ["M04 3.1"], "keywords": ["중지"]}
+{"id": "s42", "question": "선로에 낙석이 떨어져 있어", "gold": ["M04 4.1"], "keywords": ["굴삭기", "25km/h"]}
+{"id": "s43", "question": "터널 안에 고드름이 생겼어", "gold": ["M04 4.3"], "keywords": ["단전", "절연 장대"]}
+{"id": "s44", "question": "엘베에 사람 갇혔어요", "gold": ["M05 2.1"], "keywords": ["비상 해정키", "2인"]}
+{"id": "s45", "question": "에스컬레이터가 거꾸로 내려가요", "gold": ["M05 3.1"], "keywords": ["비상정지 버튼"]}
+{"id": "s46", "question": "에스컬레이터에 아이 손이 끼었어", "gold": ["M05 3.2"], "keywords": ["비상정지", "역방향"]}
+{"id": "s47", "question": "스크린도어 하나만 안 닫혀", "gold": ["M05 4.1"], "keywords": ["격리"]}
+{"id": "s48", "question": "화재수신반 경보 울렸는데 비화재보인 것 같아", "gold": ["M05 5.1"], "keywords": ["경보 정지", "복구"]}
+{"id": "s49", "question": "역사 정전 때 비상조명 유도등 조치", "gold": ["M05 5.2"], "keywords": ["안내방송", "손전등"]}
+{"id": "s50", "question": "화재 났다면 어떻게 보고해야 돼?", "gold": ["M06 3.1", "M06 3.2"], "keywords": ["30분", "관제"]}
+{"id": "s51", "question": "인명 사상 사고는 몇 분 안에 보고해?", "gold": ["M06 3.1"], "keywords": ["30분"]}
+{"id": "s52", "question": "열차감시원 배치 기준이 뭐야", "gold": ["M06 4.2"], "keywords": ["감시원"]}
+{"id": "s53", "question": "선로 작업할 때 보호구 뭐 착용해야 돼", "gold": ["M06 4.4"], "keywords": ["안전모", "조끼"]}
+{"id": "s54", "question": "교대할 때 인수인계 항목", "gold": ["M06 5.1"], "keywords": ["진행 중"]}
+{"id": "s55", "question": "사고경위서 작성 요령", "gold": ["M06 3.4"], "keywords": ["사실"]}
+{"id": "s56", "question": "출고 전 운전실 점검할 때 축전지 전압 기준", "gold": ["M07 2.2"], "keywords": ["100", "110"]}
+{"id": "s57", "question": "KH-300 일상점검 주기가 어떻게 돼", "gold": ["M07 1.2"], "keywords": ["48시간"]}
+{"id": "s58", "question": "차륜 플랜지 두께 판정기준", "gold": ["M07 3.2"], "keywords": ["26"]}
+{"id": "s59", "question": "일상점검 중 이상 발견하면 출고 불가 기준", "gold": ["M07 4.2"], "keywords": ["출고 불가"]}
+{"id": "s60", "question": "PT102 떴어", "gold": ["M01 2.1"], "keywords": ["PT102"]}
+{"id": "s61", "question": "TC-11 코드 뜨면 뭐야", "gold": ["M03 3.1"], "keywords": ["TC-11"]}
+{"id": "s62", "question": "EL-01 에러", "gold": ["M05 2.1"], "keywords": ["EL-01"]}
+{"id": "s63", "question": "KTX 승차권 환불은 어떻게 해?", "gold": [], "keywords": []}
+{"id": "s64", "question": "오늘 서울 날씨 어때", "gold": [], "keywords": []}
+{"id": "s65", "question": "지하철 2호선 막차 시간 알려줘", "gold": [], "keywords": []}
+{"id": "s66", "question": "PT999 떴어", "gold": [], "keywords": []}
+{"id": "s67", "question": "자기부상열차 부상 전자석 고장 조치", "gold": [], "keywords": []}

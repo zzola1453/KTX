@@ -5,6 +5,7 @@ from qdrant_client.models import (
     Distance,
     FieldCondition,
     Filter,
+    MatchAny,
     MatchValue,
     PayloadSchemaType,
     PointStruct,
@@ -21,10 +22,16 @@ def _point_id(chunk_id: str) -> str:
     return str(uuid.uuid5(uuid.NAMESPACE_URL, chunk_id))
 
 
-def build_filter(conditions: dict[str, str] | None) -> Filter | None:
+def build_filter(conditions: dict[str, str | list[str]] | None) -> Filter | None:
+    """값이 목록이면 MatchAny (예: doc_type in [manual, error_code])."""
     if not conditions:
         return None
-    return Filter(must=[FieldCondition(key=k, match=MatchValue(value=v)) for k, v in conditions.items()])
+    return Filter(
+        must=[
+            FieldCondition(key=k, match=MatchAny(any=v) if isinstance(v, list) else MatchValue(value=v))
+            for k, v in conditions.items()
+        ]
+    )
 
 
 class VectorStore:
@@ -52,7 +59,7 @@ class VectorStore:
             self.client.upsert(self.collection, points=points[i : i + batch_size])
 
     def search(
-        self, vector: list[float], limit: int, conditions: dict[str, str] | None = None
+        self, vector: list[float], limit: int, conditions: dict[str, str | list[str]] | None = None
     ) -> list[tuple[Chunk, float]]:
         res = self.client.query_points(
             collection_name=self.collection,

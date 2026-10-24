@@ -1,4 +1,4 @@
-"""PDF → 페이지별 텍스트 블록 추출 (PyMuPDF)."""
+"""PDF(PyMuPDF)·Markdown → 페이지별 텍스트 블록 추출."""
 
 import re
 from dataclasses import dataclass, field
@@ -45,6 +45,40 @@ def load_pdf(path: Path) -> list[Page]:
             caps = [f"{k} {n}" for b in blocks for k, n in CAPTION_RE.findall(b.text)]
             pages.append(Page(p.number + 1, p.rect.height, blocks, label, caps))
     return pages
+
+
+MD_CHAPTER_RE = re.compile(r"^#\s+(\d{1,2})\s+(\S.*)$")  # '# 2 전차선' = 장
+MD_TABLE_SEP_RE = re.compile(r"^\|?[\s:|-]*-{3,}[\s:|-]*$")
+MD_PAGE_H = 1000.0  # 블록을 가운데(y=500)에 둬 머리글·꼬리글 판정에 걸리지 않게 한다
+
+
+def md_line(line: str) -> str:
+    """Markdown 한 줄을 읽기 좋은 평문으로. 표 구분줄은 빈 문자열, 표 행은 'a | b | c'."""
+    t = line.strip()
+    if not t or MD_TABLE_SEP_RE.match(t):
+        return ""
+    if t.startswith("|"):
+        return " | ".join(c.strip() for c in t.strip("|").split("|") if c.strip())
+    t = re.sub(r"^(#+|>)\s*", "", t)
+    return t.replace("**", "").strip()
+
+
+def load_markdown(path: Path) -> tuple[list[Page], dict[int, str]]:
+    """'# N 장제목'마다 페이지(번호=장)를 새로 열고, 줄마다 블록 하나. 장 제목 dict도 돌려준다(parse_chapters 대신)."""
+    pages: list[Page] = []
+    chapters: dict[int, str] = {}
+    cur = Page(0, MD_PAGE_H, [])  # 장 앞머리(제목·면책·개정이력)
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        m = MD_CHAPTER_RE.match(line.strip())
+        if m:
+            pages.append(cur)
+            cur = Page(int(m.group(1)), MD_PAGE_H, [])
+            chapters[int(m.group(1))] = m.group(2).strip()
+            continue
+        if t := md_line(line):
+            cur.blocks.append(Block(0, 500, 1, 510, t))
+    pages.append(cur)
+    return [p for p in pages if p.blocks], chapters
 
 
 def extract_figures(path: Path, out_dir: Path, pages_with_captions: set[int], dpi: int = 110) -> list[dict]:

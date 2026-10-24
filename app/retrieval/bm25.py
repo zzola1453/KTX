@@ -10,7 +10,7 @@ from app.schemas import Chunk
 
 # 체언·용언 어간·외국어·숫자 등 검색에 의미 있는 형태소만 사용
 KEEP_TAGS = ("NNG", "NNP", "NR", "NP", "SL", "SN", "SH", "XR", "VV", "VA")
-# 에러코드(CH05, E-12), 영문+숫자 코드, 절 번호(2.3.4)는 통째로도 색인
+# 에러코드(CH05, E-12), 영문+숫자 코드, 절 번호(2.3.4)는 통째로도 색인. 하이픈 코드는 뺀 형태(EL-12 → el12)도 넣는다
 CODE_RE = re.compile(r"[A-Za-z]+-?\d+[A-Za-z]?|\d+(?:\.\d+)+")
 
 
@@ -21,8 +21,17 @@ def _kiwi() -> Kiwi:
 
 def tokenize(text: str) -> list[str]:
     tokens = [t.form.lower() for t in _kiwi().tokenize(text) if t.tag.startswith(KEEP_TAGS)]
-    tokens += [m.lower() for m in CODE_RE.findall(text)]
-    return tokens
+    codes = [m.lower() for m in CODE_RE.findall(text)]
+    return tokens + codes + [c.replace("-", "") for c in codes if "-" in c]
+
+
+def matches(chunk: Chunk, conditions: dict[str, str | list[str]] | None) -> bool:
+    """Qdrant 필터와 같은 의미: 값이 목록이면 그 중 하나(MatchAny), 아니면 일치."""
+    for k, v in (conditions or {}).items():
+        got = getattr(chunk, k, None)
+        if got not in v if isinstance(v, list) else got != v:
+            return False
+    return True
 
 
 class BM25Index:
@@ -32,7 +41,7 @@ class BM25Index:
         self.bm25 = BM25Okapi(self.corpus_tokens)
 
     def search(
-        self, query: str, limit: int, conditions: dict[str, str] | None = None
+        self, query: str, limit: int, conditions: dict[str, str | list[str]] | None = None
     ) -> list[tuple[Chunk, float]]:
         q = tokenize(query)
         if not q:
@@ -44,7 +53,7 @@ class BM25Index:
             if scores[i] <= 0:
                 break
             c = self.chunks[i]
-            if conditions and any(getattr(c, k, None) != v for k, v in conditions.items()):
+            if not matches(c, conditions):
                 continue
             out.append((c, float(scores[i])))
             if len(out) >= limit:

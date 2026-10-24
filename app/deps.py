@@ -3,7 +3,7 @@
 import threading
 
 from app.config import get_settings
-from app.generation.chat import ChatService
+from app.generation.chat import ChatService, SessionStore
 from app.generation.llm import LLM
 from app.generation.selector import EvidenceSelector
 from app.retrieval.bm25 import BM25Index
@@ -13,6 +13,7 @@ from app.retrieval.vector_store import VectorStore
 
 _lock = threading.Lock()
 _service: ChatService | None = None
+_sessions: SessionStore | None = None  # 재색인(reset_service) 후에도 대화 이력을 유지한다
 
 
 def build_retriever(rerank: bool | None = None) -> HybridRetriever:
@@ -26,23 +27,27 @@ def build_retriever(rerank: bool | None = None) -> HybridRetriever:
     return HybridRetriever(Embedder(), VectorStore(), bm25, reranker)
 
 
-def build_service(model: str | None = None, select: bool | None = None) -> ChatService:
+def build_service(
+    model: str | None = None, select: bool | None = None, sessions: SessionStore | None = None
+) -> ChatService:
+    """sessions를 안 주면 메모리 세션 (CLI·평가 스크립트). 서버는 get_service가 sqlite 세션을 넘긴다."""
     s = get_settings()
     llm = LLM(model=model)
     selector = EvidenceSelector(llm) if (s.select_on if select is None else select) else None
-    return ChatService(build_retriever(), llm, selector=selector)
+    return ChatService(build_retriever(), llm, sessions=sessions, selector=selector)
 
 
 def get_service() -> ChatService:
-    global _service
+    global _service, _sessions
     with _lock:
         if _service is None:
-            _service = build_service()
+            _sessions = _sessions or SessionStore(get_settings().using_dir / "sessions.db")
+            _service = build_service(sessions=_sessions)
         return _service
 
 
 def reset_service() -> None:
-    """재색인 후 BM25 인덱스를 다시 읽도록 초기화 (세션 이력도 초기화됨)."""
+    """재색인 후 BM25 인덱스를 다시 읽도록 초기화. 세션 이력(sqlite)은 그대로 둔다."""
     global _service
     with _lock:
         _service = None

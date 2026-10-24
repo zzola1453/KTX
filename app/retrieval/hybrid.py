@@ -1,9 +1,18 @@
+import re
+
 from app.config import get_settings
 from app.retrieval.bm25 import BM25Index
 from app.retrieval.embedder import Embedder
 from app.retrieval.router import Route
 from app.retrieval.vector_store import VectorStore
 from app.schemas import Chunk
+
+# 일반 검색 대상. 고장 이력·보고서는 search_cases, 용어집은 glossary()로 따로 쓴다
+DEFAULT_DOC_TYPES = ["manual", "error_code"]
+
+
+def norm_code(code: str) -> str:
+    return re.sub(r"[\s-]", "", code).upper()
 
 
 def rrf_fuse(
@@ -36,22 +45,47 @@ class HybridRetriever:
         self.bm25 = bm25
         self.reranker = reranker
         self.s = get_settings()
+        mem = bm25.chunks if bm25 else []
+        self._codes = {norm_code(c.error_code): c for c in mem if c.doc_type == "error_code" and c.error_code}
+        self._glossary = [c for c in mem if c.doc_type == "glossary"]
+
+    @property
+    def has_error_codes(self) -> bool:
+        return bool(self._codes)
+
+    def find_error_code(self, code: str) -> Chunk | None:
+        """에러코드 표에서 정확 일치 (하이픈·대소문자 무시)."""
+        return self._codes.get(norm_code(code))
+
+    def glossary(self) -> list[dict]:
+        return [
+            {"term": c.meta.get("term"), "abbr": c.meta.get("abbr"), "definition": c.meta.get("definition", ""),
+             "manual_ref": c.meta.get("manual_ref")}
+            for c in self._glossary
+        ]
+
+    def search_cases(self, query: str, k: int = 3) -> list[tuple[Chunk, float]]:
+        """과거 고장 이력·작성된 보고서(repair_report) 상위 k."""
+        return self._search(query, {"doc_type": "repair_report"}, 1.0, 1.0)[:k]
+
+    def _search(self, query: str, conditions: dict, dense_w: float, sparse_w: float, mode: str = "hybrid"):
+        n = self.s.retrieve_top_k
+        dense = self.store.search(self.embedder.embed_one(query), n, conditions) if mode != "bm25" else []
+        sparse = self.bm25.search(query, n, conditions) if self.bm25 and mode != "dense" else []
+        if mode == "dense":
+            return dense
+        if mode == "bm25":
+            return sparse
+        return rrf_fuse([dense, sparse], [dense_w, sparse_w], self.s.rrf_k)
 
     def retrieve(
         self, query: str, rt: Route, top_k: int | None = None, mode: str = "hybrid"
     ) -> list[tuple[Chunk, float]]:
-        """mode: dense | bm25 | hybrid (평가 비교용)"""
+        """mode: dense | bm25 | hybrid (평가 비교용). 조건에 doc_type이 없으면 매뉴얼·에러코드만."""
         top_k = top_k or self.s.final_top_k
         n = self.s.retrieve_top_k
-        dense = self.store.search(self.embedder.embed_one(query), n, rt.conditions) if mode != "bm25" else []
-        sparse = self.bm25.search(query, n, rt.conditions) if self.bm25 and mode != "dense" else []
-
-        if mode == "dense":
-            fused = dense
-        elif mode == "bm25":
-            fused = sparse
-        else:
-            fused = rrf_fuse([dense, sparse], [rt.dense_weight, rt.sparse_weight], self.s.rrf_k)
+        conds = rt.conditions if "doc_type" in rt.conditions else {**rt.conditions, "doc_type": DEFAULT_DOC_TYPES}
+        fused = self._search(query, conds, rt.dense_weight, rt.sparse_weight, mode)
 
         if self.reranker is not None:
             fused = self.reranker.rerank(query, fused[:n])

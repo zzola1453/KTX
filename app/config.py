@@ -32,8 +32,12 @@ class Settings(BaseSettings):
     rerank_model: str = "BAAI/bge-reranker-v2-m3"
     select_on: bool = True  # 답변 전 LLM 근거 선택 단계 (섹션 혼동 방지)
 
+    vlm_model: str = "qwen2.5vl:7b"  # 현장 사진 설명 (Ollama 비전 모델). 없으면 경고만 붙이고 텍스트로 검색
+    stt_model: str = "small"  # faster-whisper 모델 (pip install -e ".[stt]"). CPU int8로 돈다
+
     raw_dir: Path = ROOT / "Data" / "raw"
     using_dir: Path = ROOT / "Data" / "using"
+    review_path: Path = ROOT / "Data" / "review" / "review.json"  # 자료실 검수 결과 (사람이 한 일이라 git 추적)
 
     @property
     def chunks_path(self) -> Path:

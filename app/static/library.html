@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>자료실 · 코레일챗</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23005bac'/%3E%3Ctext x='16' y='21' font-family='sans-serif' font-size='14' font-weight='700' fill='white' text-anchor='middle'%3Eko%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="page">
+  <header class="page-head">
+    <a class="brand" href="/" aria-label="코레일챗 홈"><span class="logo">ko</span><span class="brand-text"><strong>코레일챗</strong><small>ko-chat</small></span></a>
+    <nav class="page-nav" aria-label="페이지">
+      <a href="/">채팅</a><a href="/library" aria-current="page">자료실</a><a href="/training">훈련</a><a href="/admin">통계</a>
+    </nav>
+    <button class="icon-btn" id="themeToggle" aria-label="화면 테마 전환" title="테마 전환"><svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
+    <label class="user-field"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><input id="userName" maxlength="50" placeholder="이름 또는 사번" aria-label="검수자 이름 또는 사번" autocomplete="off"></label>
+  </header>
+  <div class="page-body split">
+    <details class="tree-box" id="treeBox" open>
+      <summary>자료 목록</summary>
+      <nav class="tree" id="tree" aria-label="자료 목록"><p class="muted">불러오는 중…</p></nav>
+    </details>
+    <main class="viewer" id="viewer">
+      <div class="viewer-empty">
+        <h1>자료실</h1>
+        <p class="lead">왼쪽에서 자료를 고르면 원문을 보여줍니다. 파일·섹션마다 검수 결과(맞음/틀림/메모)를 남길 수 있습니다.</p>
+      </div>
+    </main>
+  </div>
+</div>
+<script src="/static/common.js"></script>
+<script src="/static/library.js"></script>
+</body>
+</html>

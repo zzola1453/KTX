@@ -50,7 +50,7 @@ pytest tests/test_chunker.py::test_이름          # 단일 테스트
 ### 질의 경로 (`ChatService.prepare` → `app/generation/chat.py`)
 
 ```
-질문 → route()          에러코드 정규식 감지 → Route(kind, dense/sparse 가중치, Qdrant 필터 conditions, org_hint)
+질문 → route()          보고서 작성 요청이면 kind="report"(아래 웹 UI 참고). 에러코드 정규식 감지 → Route(kind, dense/sparse 가중치, Qdrant 필터 conditions, org_hint)
                         인사·감사·챗봇 자체 질문은 kind="meta" → 검색·LLM 없이 prompts.meta_answer() 고정 답변
                         일반어(설비·고장)만 있고 구체 설비 어휘가 없으면 kind="clarify" → CLARIFY_ANSWER로 되묻고 세션에 남김
                         (VAGUE_RE/SPECIFIC_RE를 고치면 평가 질문이 clarify로 빠지지 않는지 확인할 것)
@@ -67,17 +67,24 @@ pytest tests/test_chunker.py::test_이름          # 단일 테스트
 
 - **근거 선택(`selector.py`)이 이 프로젝트의 핵심 개선점.** 비슷한 섹션(터널/승강장, 한국철도공사/서울교통공사)을 LLM이 섞어 답하는 문제를 잡는다. 섹션 혼동 통과율 0.64 → 0.93. 실패하거나 빈 선택이면 원래 hits를 그대로 통과시킨다(fail-open). `SELECT_ON=false`로 끌 수 있다.
 - **인용 기반 출처 필터링.** LLM 답변의 `[n]` 표기(`[1-2]` 범위, `[1, 2]` 나열 포함 — `chat.cite_numbers`와 `app.js`의 `citeNums`를 함께 고칠 것)를 파싱해 실제로 인용된 근거만 `sources`에 넣는다(`cited_hits`). `found` 여부는 답변이 `NOT_FOUND` 상수로 시작하는지로 판정한다(`is_found`). 즉 **`prompts.py`의 규칙 4(인용 표기)와 규칙 2(NOT_FOUND 문구)를 바꾸면 API 응답 계약과 평가 지표가 같이 깨진다.**
-- **서비스 조립은 `app/deps.py` 한 곳.** API·CLI·평가 스크립트가 모두 `build_service` / `build_retriever`를 쓴다. 새 컴포넌트는 여기에 연결한다. 재색인 후에는 `reset_service()`가 BM25 인덱스를 다시 읽는다(세션 이력도 초기화됨).
-- **세션은 인메모리**(`SessionStore`, 최근 4턴, 최대 1000세션 LRU). 서버 재시작 시 사라진다.
+- **서비스 조립은 `app/deps.py` 한 곳.** API·CLI·평가 스크립트가 모두 `build_service` / `build_retriever`를 쓴다. 새 컴포넌트는 여기에 연결한다. 재색인 후에는 `reset_service()`가 BM25 인덱스를 다시 읽는다(세션 이력은 유지).
+- **세션은 sqlite**(`SessionStore`, `Data/using/sessions.db`, 최근 4턴, 최대 1000세션 LRU). 서버 재시작 후에도 남는다. CLI·평가·테스트는 `:memory:`.
 - **VRAM 8GB 환경**: LLM과 bge-m3가 GPU에서 서로 밀어내며 질문마다 재로딩된다. `EMBED_ON_CPU=true` + `LLM_MODEL=qwen2.5:7b`. `KEEP_ALIVE`(기본 24h)와 서버 시작 시 `_warm_up`이 모델을 미리 올린다(warm-up의 `num_ctx`가 질문과 다르면 첫 질문에서 재로딩됨).
 - **`/ingest`는 localhost만 허용**(사내망 배포 시 재색인 중 전체 검색 중단 방지). Windows 서버는 `scripts/start.ps1`로 실행.
-- **에러코드 경로는 스텁 상태.** 라우터·스키마·Qdrant 필터·테스트는 준비돼 있으나 `load_error_code_table`(`app/ingest/error_codes.py`)이 미구현이라 CSV/XLSX는 건너뛴다. 구현 시 행마다 `doc_type="error_code"` 청크를 만들면 `route(has_error_code_docs=True)`가 정확 매칭 필터를 건다.
+- **임의 생성(가상) 자료**: `Data/raw/synthetic/`(매뉴얼 M01~M07 .md, 고장코드·고장이력·용어집 CSV, 훈련 시나리오, 양식 F01~F05, 그림). 명세 `Context/synthetic_spec.md`, 그림 프롬프트 `Context/image_prompts.md`, 기능 계약 `Context/feature_contract.md`. 실데이터가 오면 폴더를 지우고 재색인.
+- **에러코드**: 질문의 코드가 `error_codes.csv`에 있으면 LLM 없이 표 행 + manual_ref 섹션으로 답한다(`chat.error_code_answer`). 고장 이력(`repair_report`)·용어집(`glossary`)은 일반 검색에서 빠지고 `search_cases`/`glossary()`로만 쓴다.
+- **평가 주의**: `eval/qa_golden.jsonl`·`qa_confusion.jsonl`은 PDF 섹션 번호만 정답으로 본다. 가상 매뉴얼이 같은 주제(화재·정전·승강장)를 다뤄 수치가 내려간다(hybrid hit@1 0.956→0.844, 혼동 0.857→0.714). 가상 자료용 평가셋은 아직 없음.
 
 ### 웹 UI (`app/static/`, 코레일챗 / ko-chat)
 
 빌드 도구·외부 CDN 없는 순수 HTML/CSS/JS(사내망 대비). `GET /`가 `index.html`을 주고, `/chat/stream` SSE를 `fetch`로 직접 파싱한다(EventSource는 POST 불가).
-- 대화 목록은 브라우저 localStorage(`ko-chat:v1`), 대화 맥락은 서버 세션(`session_id`)에 있다. 서버를 재시작하면 목록은 남지만 맥락은 끊긴다.
+- 대화 목록은 브라우저 localStorage(`ko-chat:v1`), 대화 맥락은 서버 세션(`session_id`)에 있다. 서버를 재시작해도 맥락이 이어진다(sqlite 세션).
 - 답변의 `[n]` 칩은 `Source.ref`로 출처 카드와 연결된다. 출처 카드는 `/files/<원본>#page=N`으로 원문 PDF 쪽을 연다(`/files`는 `Data/raw` 정적 마운트).
+- 보고서: "○○ 보고서 작성해줘"(문서 어휘 + 요청형 어미, `router.is_report`)면 `kind="report"`(기관 미지정 시 한국철도공사 우선).
+  - 검색: 요청 표현을 뺀 진술을 LLM이 매뉴얼 용어 검색어로 바꾼다(`REPORT_SEARCH_PROMPT`, "뛰어들어 사망" → "사상 사고"). 주제가 없으면 직전 질문.
+  - 생성: 모델은 제목·발생 개요·조치 현황만 쓰고(사용자가 말한 사실만, 안 한 조치는 "확인 필요"), '3. 매뉴얼상 조치 기준'은 `manual_section`이 근거 원문을 그대로 붙인다(7b 요약은 항목을 빠뜨리거나 지어냄). 모델은 오늘 날짜를 몰라 질문 끝에 `(작성 시점: …)`을 붙인다.
+  - 파일: `report.save_report`가 `app/templates/report_template.docx`(임의 코레일 양식: 결재란·문서번호·보고일시…, 자리표시자 `{{제목}} {{보고일시}} {{본문}}`)를 채워 `Data/using/reports/<id>/`에 .docx와 .md(채운 docx를 변환, 미리보기용)를 쓴다(7일 보관). 양식은 Word로 직접 고치면 된다.
+  - UI: 응답 `file`({id,title}) → 파일 카드(미리보기·Word·.md), `GET /reports/<id>/docx|md`.
 - `found=false`면 '찾을 수 없음' 박스로 표시한다. 마크다운은 `app.js`의 `renderMarkdown`이 번호/글머리 목록·굵게·`※` 주의 문구만 처리한다.
 
 ### 색인 경로 (`app/ingest/pipeline.py`)

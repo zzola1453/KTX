@@ -5,11 +5,14 @@
 - 긴 섹션은 문단 경계에서 MAX_CHARS 이하로 나누고, 마지막 문단을 겹쳐 문맥을 잇는다.
 """
 
+import posixpath
 import re
 from dataclasses import dataclass, field
 
 from app.ingest.cleaner import clean_block_text, find_running_headers, is_noise
-from app.ingest.loader import CAPTION_RE, Page
+from pathlib import Path
+
+from app.ingest.loader import CAPTION_RE, Page, load_markdown
 from app.schemas import Chunk
 
 HEADING_RE = re.compile(r"^(\d{1,2}(?:\.\d{1,2}){1,3})\s+(\S.{0,60})$")
@@ -17,6 +20,7 @@ CHAPTER_ONLY_RE = re.compile(r"^\d{1,2}장$")
 CHAPTER_RE = re.compile(r"(\d{1,2})장\s+([^\t\n…]+?)\s*(?:\t|\n|$)")
 ITEM_RE = re.compile(r"^(\(\d+\)|\d+\)|[①-⑳]|[❶-❿]|[가-하]\.|[•·▪■□○●◦※\-–]|주\)|\[(그림|표))")
 ORGS = ("한국철도공사", "서울교통공사")
+MD_IMAGE_RE = re.compile(r"!\[[^\]]*\]\(([^)\s]+)[^)]*\)")
 
 MAX_CHARS = 1000
 OVERLAP_MAX = 300
@@ -82,9 +86,14 @@ def is_front_matter(page: Page) -> bool:
     return bool(texts & {"목차", "CONTENTS"}) or any(CHAPTER_ONLY_RE.match(t) for t in texts) or "발간등록번호" in " ".join(texts)
 
 
-def build_sections(pages: list[Page]) -> list[Section]:
+def build_sections(
+    pages: list[Page], chapters: dict[int, str] | None = None, merge_wraps: bool = True, max_depth: int | None = None
+) -> list[Section]:
+    """merge_wraps=False: 블록 경계가 실제 문단 경계인 입력(Markdown)은 이어 붙이지 않는다.
+    max_depth=2: 더 깊은 제목(### 2.1.1 현상)은 새 섹션을 열지 않고 상위 섹션(2.1)의 문단으로 넣는다.
+    본문 없이 하위 제목만 있는 '## 2.2'가 통째로 빠지고 현상·조치가 50자짜리 조각으로 갈라지는 것을 막는다."""
     headers = find_running_headers(pages)
-    tracker = SectionTracker(parse_chapters(pages))
+    tracker = SectionTracker(parse_chapters(pages) if chapters is None else chapters)
     preface = Section((0,), "", "", "공통")
     sections: list[Section] = [preface]
 
@@ -100,10 +109,15 @@ def build_sections(pages: list[Page]) -> list[Section]:
                 continue
             m = HEADING_RE.match(text) if len(raw_lines) == 1 else None
             if m and tracker.accept(_num(m.group(1))):
-                sections.append(tracker.enter(_num(m.group(1)), m.group(2).strip()))
+                num = _num(m.group(1))
+                if max_depth and len(num) > max_depth and sections[-1].number == num[:max_depth]:
+                    tracker.current = num  # 순서 판정(역행 감지)은 하위 번호까지 따라간다
+                    sections[-1].paragraphs.append((text, page.number, page.page_label))
+                    continue
+                sections.append(tracker.enter(num, m.group(2).strip()))
                 continue
             sec = sections[-1]
-            if sec.paragraphs and not ITEM_RE.match(text) and not sec.paragraphs[-1][0].endswith((".", ":")):
+            if merge_wraps and sec.paragraphs and not ITEM_RE.match(text) and not sec.paragraphs[-1][0].endswith((".", ":")):
                 prev_text, prev_page, prev_label = sec.paragraphs[-1]
                 # 한글-한글 경계는 단어 중간에서 끊긴 경우가 많아 붙이고, 그 외엔 공백으로 잇는다
                 sep = "" if re.search(r"[가-힣]$", prev_text) and re.match(r"[가-힣]", text) else " "
@@ -130,9 +144,12 @@ def _split(paragraphs: list[tuple[str, int, str | None]]) -> list[list[tuple[str
     return groups
 
 
-def chunk_pages(pages: list[Page], doc_id: str, source_file: str) -> list[Chunk]:
+def chunk_pages(
+    pages: list[Page], doc_id: str, source_file: str, chapters: dict[int, str] | None = None, merge_wraps: bool = True,
+    max_depth: int | None = None,
+) -> list[Chunk]:
     chunks: list[Chunk] = []
-    for sec in build_sections(pages):
+    for sec in build_sections(pages, chapters, merge_wraps, max_depth):
         sec_no = ".".join(map(str, sec.number)) if sec.number != (0,) else None
         for i, group in enumerate(_split(sec.paragraphs)):
             text = "\n".join(p[0] for p in group)
@@ -155,3 +172,15 @@ def chunk_pages(pages: list[Page], doc_id: str, source_file: str) -> list[Chunk]
                 )
             )
     return chunks
+
+
+def chunk_markdown(path: Path, doc_id: str, source_file: str) -> list[Chunk]:
+    """Markdown 매뉴얼. 이미지 줄은 본문에서 빼고 figure_refs에 Data/raw 기준 경로로 넣는다(캡션·범례 줄은 남김)."""
+    pages, chapters = load_markdown(path)
+    base = posixpath.dirname(source_file)
+    # 매뉴얼 섹션(## N.N)의 현상·확인·조치·불가 시를 한 청크로 (manual_ref·평가 gold가 N.N 단위)
+    chunks = chunk_pages(pages, doc_id, source_file, chapters, merge_wraps=False, max_depth=2)
+    for c in chunks:
+        c.figure_refs = [posixpath.normpath(posixpath.join(base, m)) for m in MD_IMAGE_RE.findall(c.text)]
+        c.text = "\n".join(ln for ln in MD_IMAGE_RE.sub("", c.text).split("\n") if ln.strip())
+    return [c for c in chunks if c.text]

@@ -104,3 +104,25 @@ def test_prefer_org_pushes_other_org_back():
 )
 def test_vague_questions_are_clarified(q, kind):
     assert route(q).kind == kind
+
+
+@pytest.mark.parametrize(
+    "q, kind",
+    [
+        ("열차 화재 조치 보고서 작성해줘", "report"),
+        ("위 내용 워드로 만들어줘", "report"),
+        ("보고서로 정리해 주세요", "report"),
+        ("사고 보고서 작성 절차는?", "manual"),  # 매뉴얼에 대한 질문
+        ("관련 문서 찾아줘", "manual"),
+    ],
+)
+def test_report_route(q, kind):
+    assert route(q).kind == kind
+
+
+def test_fix_terms_corrects_voice_typos():
+    from app.retrieval.router import fix_terms
+
+    assert fix_terms("화제가 났어요 어떻게 해야돼요") == "화재가 났어요 어떻게 해야돼요"
+    assert fix_terms("판토그라프가 안 올라가") == "판토그래프가 안 올라가"
+    assert route(fix_terms("화제가 났어요")).kind == "manual"  # 되묻기·메타로 빠지지 않는다
