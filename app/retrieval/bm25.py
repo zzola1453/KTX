@@ -2,11 +2,15 @@ import pickle
 import re
 from functools import lru_cache
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from kiwipiepy import Kiwi
 from rank_bm25 import BM25Okapi
 
 from app.schemas import Chunk
+
+if TYPE_CHECKING:
+    from app.retrieval.synonyms import Synonyms
 
 # 체언·용언 어간·외국어·숫자 등 검색에 의미 있는 형태소만 사용
 KEEP_TAGS = ("NNG", "NNP", "NR", "NP", "SL", "SN", "SH", "XR", "VV", "VA")
@@ -35,8 +39,11 @@ def matches(chunk: Chunk, conditions: dict[str, str | list[str]] | None) -> bool
 
 
 class BM25Index:
-    def __init__(self, chunks: list[Chunk], corpus_tokens: list[list[str]] | None = None):
+    def __init__(
+        self, chunks: list[Chunk], corpus_tokens: list[list[str]] | None = None, synonyms: "Synonyms | None" = None
+    ):
         self.chunks = chunks
+        self.synonyms = synonyms  # 질의 확장 (색인 토큰에는 적용하지 않음)
         self.corpus_tokens = corpus_tokens or [tokenize(c.embed_text()) for c in chunks]
         self.bm25 = BM25Okapi(self.corpus_tokens)
 
@@ -44,6 +51,8 @@ class BM25Index:
         self, query: str, limit: int, conditions: dict[str, str | list[str]] | None = None
     ) -> list[tuple[Chunk, float]]:
         q = tokenize(query)
+        if self.synonyms is not None:
+            q = self.synonyms.expand(query, q)
         if not q:
             return []
         scores = self.bm25.get_scores(q)
