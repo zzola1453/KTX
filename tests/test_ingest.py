@@ -93,11 +93,22 @@ def test_build_chunks_discovery_skips_forms(tmp_path):
     (raw / "synthetic" / "README.md").write_text("## 1.1 안내\n본문", encoding="utf-8")
     rep = tmp_path / "reports" / "abc"
     rep.mkdir(parents=True)
-    (rep / "보고.md").write_text("# 사고 보고\n\n| 보고일시 | 2026 |\n|---|---|\n\n## 1. 발생 개요\n- 내용: 단선", encoding="utf-8")
+    (rep / "보고.md").write_text(
+        "# 사고 보고\n\n| 보고일시 | 2026 |\n|---|---|\n\n## 1. 발생 개요\n- 내용: 단선\n\n## 참고 근거\n\n"
+        "[1] 2.1.3 조치 절차 — synthetic/manuals/M09_시험.md p.2\n\n[2] 전차선 CT-21 — synthetic/tables/error_codes.csv p.0\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "reports" / "hnd").mkdir()
+    (tmp_path / "reports" / "hnd" / "인계.md").write_text(
+        "# 교대 인수인계서\n\n[1] 2.1 단선 — synthetic/manuals/M09_시험.md p.2\n", encoding="utf-8"
+    )
     chunks, _ = build_chunks(raw, None, tmp_path / "reports")
-    assert {c.source_file for c in chunks} == {"synthetic/manuals/M09_시험.md", "reports/abc/보고.md"}
-    r = chunks[-1]
+    assert {c.source_file for c in chunks} == {"synthetic/manuals/M09_시험.md", "reports/abc/보고.md", "reports/hnd/인계.md"}
+    r, h = chunks[-2:]
     assert r.doc_type == "repair_report" and r.section_title == "사고 보고" and "보고일시 | 2026" in r.text
+    # 참고 근거에서 유사 사례 연결용 manual_ref(## 단위)·고장코드를 뽑는다. 인수인계서는 사례로 잇지 않는다
+    assert r.meta["manual_ref"] == "M09 2.1" and r.error_code == "CT-21"
+    assert h.meta["manual_ref"] is None and h.error_code is None
 
 
 def _c(cid, sec, text, doc="d", updated=None):

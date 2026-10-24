@@ -15,6 +15,7 @@ from app.generation.prompts import (
     REPORT_SEARCH_PROMPT,
     SYSTEM_PROMPT,
     build_user_prompt,
+    ground_report,
     form_heading_no,
     manual_section,
     meta_answer,
@@ -22,7 +23,7 @@ from app.generation.prompts import (
     report_prompt,
 )
 from app.retrieval.hybrid import HybridRetriever
-from app.retrieval.router import DOMAIN_RE, fix_terms, route, strip_report
+from app.retrieval.router import DOMAIN_RE, SPECIFIC_RE, fix_terms, route, strip_report
 from app.schemas import Case, Chunk, Source
 from app.services import media
 from app.services.library import figure_urls, source_url
@@ -147,7 +148,7 @@ def to_case(c: Chunk) -> Case:
         location=m.get("location"),
         equipment=m.get("equipment") or c.equipment,
         error_code=m.get("error_code") or c.error_code,
-        summary=c.text[:200],
+        summary=m.get("title") or c.text[:200],  # 작성된 보고서는 본문 앞이 결재란이라 제목을 쓴다
         result=m.get("result"),
         downtime_min=downtime,
         manual_ref=m.get("manual_ref"),
@@ -174,8 +175,10 @@ def case_related(case: Case, question: str, hits) -> bool:
     return False
 
 
-SECTION_CHARS = 1400  # 합친 섹션 하나의 최대 글자 수. 근거 4개 + 이력 4턴이 num_ctx 8192 안에 들게
+SECTION_CHARS = 2400  # 합친 섹션 하나의 최대 글자 수 (가상 매뉴얼 98개 절 중 1개만 넘는다)
+CONTEXT_CHARS = 6000  # 답변 프롬프트의 근거 전체 글자 수. 이력 4턴과 함께 num_ctx 8192를 넘지 않게
 KEEP_TITLE_RE = re.compile(r"조치|절차|취급|기준")  # 글자 수를 넘으면 이 하위 절을 마지막까지 남긴다
+STEPS_RE = re.compile(r"^\s*\d{1,2}\)", re.M)  # 조치 단계 "1) …"가 든 청크 (절 안 순서로 나뉜 긴 절에서 남긴다)
 
 
 def section_key(c: Chunk) -> str | None:
@@ -190,7 +193,10 @@ def merge_section(parts: list[Chunk], must: set[str]) -> Chunk:
     """같은 상위 절의 청크를 하나로 합친다. 너무 길면 검색에 걸린 청크와 '조치·절차' 하위 절을 남기고 나머지를 뺀다."""
     total = sum(len(c.text) for c in parts)
     drop = set()
-    for c in sorted(parts, key=lambda c: (c.chunk_id in must, bool(KEEP_TITLE_RE.search(c.section_title or "")))):
+    def keep(c: Chunk) -> tuple:
+        return c.chunk_id in must, bool(KEEP_TITLE_RE.search(c.section_title or "") or STEPS_RE.search(c.text))
+
+    for c in sorted(parts, key=keep):
         if total <= SECTION_CHARS:
             break
         if c.chunk_id not in must:
@@ -262,22 +268,40 @@ def find_section(retriever, manual_ref: str | None) -> Chunk | None:
     )
 
 
+STEP_RE = re.compile(r"(?:^|\s)(\d{1,2})\)\s*")  # 표 칸 안의 "1) … 2) …"
+
+
 def error_code_answer(row: Chunk, section: Chunk | None) -> str:
     """에러코드 표 행으로 정해진 답을 만든다 (LLM 없음). [1]=표 행, [2]=manual_ref 섹션."""
     m = getattr(row, "meta", None) or {}
     what = " · ".join(x for x in (row.equipment, m.get("maker")) if x)
     lines = [f"**{row.error_code}**{f' ({what})' if what else ''} 고장코드 표 내용입니다 [1]", ""]
+    skip = {"설비", "제조사", "에러코드", "고장코드", "코드"} | ({"관련 매뉴얼"} if section is not None else set())
+    action: list[str] = []
     for line in row.text.splitlines():
-        line = line.strip()
-        if line and line.split(":", 1)[0].strip() not in ("설비", "제조사", "에러코드", "고장코드", "코드"):
-            lines.append(f"- {line} [1]")
+        key, _, val = (x.strip() for x in line.partition(":"))
+        if not key or key in skip:
+            continue
+        steps = [x.strip() for x in STEP_RE.split(val)[2::2] if x.strip()]
+        if len(steps) > 1:  # 조치 칸 "1) … 2) …" → 번호 목록 (화면에서 단계 체크박스가 된다)
+            action = [f"**{key}**"] + [f"{i}. {x} [1]" for i, x in enumerate(steps, 1)]
+        else:
+            lines.append(f"- {line.strip()} [1]")
     if m.get("severity") and "등급:" not in row.text:
         lines.append(f"- 등급: {m['severity']} [1]")
+    # 번호 목록을 글머리 목록 중간에 두면 화면에서 목록이 둘로 갈라진다. 체크박스는 맨 위 번호 목록에만 붙어 들여쓰지 않고 뒤로 뺀다
+    if action:
+        lines += [""] + action
     if section is not None:
         title = " ".join(x for x in (section.section_no, section.section_title) if x)
-        lines += ["", f"상세 절차는 매뉴얼 {section.doc_id[:3]} {title}을 따르십시오 [2]"]
+        lines += ["", f"상세 절차: 매뉴얼 {section.doc_id[:3]} {title} [2]"]
     lines += ["", "※ 현장 규정과 관제 지시를 우선하십시오."]
     return "\n".join(lines)
+
+
+def unknown_code_answer(codes: list[str]) -> str:
+    """표에 없는 코드만 물었을 때. NOT_FOUND로 시작해야 found=false(찾을 수 없음 상자)가 된다."""
+    return f"{NOT_FOUND} {', '.join(codes)}는 고장코드 표에 없습니다. 코드나 증상(예: 판토그래프 상승 불능)을 다시 확인해 주세요."
 
 
 class ChatService:
@@ -359,14 +383,21 @@ class ChatService:
         sid = session_id or uuid.uuid4().hex
         history = self.sessions.get(sid)
         question = fix_terms(question)  # 음성 인식·오타 교정 ("화제가 났어요" → "화재가 났어요")
-        rt = route(question, org, has_error_code_docs=bool(getattr(self.retriever, "has_error_codes", False)))
+        has_codes = bool(getattr(self.retriever, "has_error_codes", False))
+        find = getattr(self.retriever, "find_error_code", None)
+        is_code = (lambda c: find(c) is not None) if has_codes and find else None
+        rt = route(question, org, has_error_code_docs=has_codes, is_code=is_code)
         if rt.kind == "report" and form:
             rt.form = form
         if rt.kind == "error_code":
             if hits := self._error_code_fast(rt):
                 rt.answer = error_code_answer(hits[0][0], hits[1][0] if len(hits) > 1 else None)
                 return sid, rt, hits, []
-            # 표에 없는 코드면 표 행만 뒤지지 말고 매뉴얼 전체에서 찾는다
+            if has_codes and not SPECIFIC_RE.search(question):
+                # 표에 없는 코드만 물었다("PT999 떴어"). 매뉴얼을 뒤지면 비슷한 코드의 엉뚱한 절차를 답한다
+                rt.answer = unknown_code_answer(rt.error_codes)
+                return sid, rt, [], []
+            # 설비·증상도 함께 말했으면("PT999 떴는데 판토가 안 올라가") 표 행만 뒤지지 말고 매뉴얼 전체에서 찾는다
             rt.conditions = {k: v for k, v in rt.conditions.items() if k != "doc_type"}
         if rt.kind == "meta":
             # 챗봇 자신에 대한 질문은 검색·생성을 건너뛴다. 세션 이력에도 남기지 않는다.
@@ -385,17 +416,30 @@ class ChatService:
         hits = merge_sections(
             self.retriever.retrieve(search, rt, k * 2), self._section_pool(), codes_to_sections=rt.kind != "error_code"
         )[:k]
+        if rt.kind == "report" and any(c.doc_type == "manual" for c, _ in hits):
+            # 보고서의 '매뉴얼상 조치 기준'은 매뉴얼 원문이어야 한다. 근거 선택이 고장코드 표 행만 고르는 일이 있어 미리 뺀다
+            hits = [h for h in hits if h[0].doc_type == "manual"]
         if self.selector is not None:
             # 보고서 요청은 검색어로 고른다. 기관 힌트(기본 한국철도공사)를 붙여 다른 기관 절차를 고르지 않게 한다
             sel_q = (f"{search} ({rt.org_hint})" if rt.org_hint else search) if rt.kind == "report" else question
             picked = self.selector.select(sel_q, hits)
             rt.weak = picked is hits and len(hits) > 1  # 선택 실패·빈 선택(fail-open)이면 원래 hits 그대로 돌아온다
             hits = picked
+        # 합친 섹션이 길어 근거가 num_ctx를 넘으면 Ollama가 앞(시스템 프롬프트)부터 잘라 규칙이 사라진다. 뒤 근거부터 뺀다
+        total, kept = 0, []
+        for h in hits:
+            total += len(h[0].text)
+            if kept and total > CONTEXT_CHARS:
+                break
+            kept.append(h)
+        hits = kept
         # 작은 모델(7b)은 대화 이력을 보고도 "그럼 서울교통공사는?"이 무엇을 묻는지 잇지 못해 NOT_FOUND로 답한다.
         # 후속 질문이면 앞 질문을 질문 칸에 함께 적어 준다.
         asked = question if sq == topic else f"{question} (앞 질문: {sq[: -len(topic) - 1]})"
         if rt.kind == "report":
             asked += f"\n(작성 시점: {now_label()})"
+            # 사실 확인(ground_report) 기준이 되는 사용자 진술. 주제를 앞 질문에서 가져왔으면 앞 질문도 진술이다
+            rt.statement = question if sq == topic else f"{sq[: -len(topic) - 1]} {question}"
         messages = [
             {"role": "system", "content": report_prompt(rt.form) if rt.kind == "report" else SYSTEM_PROMPT},
             *history,
@@ -416,10 +460,16 @@ class ChatService:
         if rt.kind == "clarify":
             self.sessions.append(sid, question, CLARIFY_ANSWER)
             return sid, rt, [], CLARIFY_ANSWER
-        text = self.llm.chat(messages)
-        text += self._manual_tail(rt, text, hits)
+        text = self._finish(rt, self.llm.chat(messages), hits)
         self.sessions.append(sid, question, text)
         return sid, rt, hits, text
+
+    def _finish(self, rt, text: str, hits) -> str:
+        """보고서면 사용자가 말하지 않은 사실을 걷어내고(ground_report) 매뉴얼 원문을 붙인다. 그 외는 그대로."""
+        if rt.kind != "report":
+            return text
+        text = ground_report(text, rt.statement or "", rt.form)
+        return text + self._manual_tail(rt, text, hits)
 
     @staticmethod
     def _manual_tail(rt, text: str, hits) -> str:
@@ -442,15 +492,20 @@ class ChatService:
             self.sessions.append(sid, question, CLARIFY_ANSWER)
             return sid, rt, [], iter([CLARIFY_ANSWER])
 
+        if rt.kind == "report":
+            # 보고서는 다 쓴 뒤 사실 확인으로 고쳐지므로 토큰을 흘리지 않고 완성본을 한 번에 보낸다
+            def report_gen() -> Iterator[str]:
+                text = self._finish(rt, self.llm.chat(messages), hits)
+                self.sessions.append(sid, question, text)
+                yield text
+
+            return sid, rt, hits, report_gen()
+
         def gen() -> Iterator[str]:
             buf = []
             for tok in self.llm.stream(messages):
                 buf.append(tok)
                 yield tok
-            tail = self._manual_tail(rt, "".join(buf), hits)
-            if tail:
-                buf.append(tail)
-                yield tail
             self.sessions.append(sid, question, "".join(buf))
 
         return sid, rt, hits, gen()

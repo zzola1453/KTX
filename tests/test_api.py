@@ -200,14 +200,16 @@ def test_report_request_creates_word_file(client_with, monkeypatch, tmp_path):
     from app.generation import report
 
     monkeypatch.setattr(report, "reports_dir", lambda: tmp_path)
-    c = client_with("# 열차 화재 조치 보고서\n## 3. 조치 절차\n1. **관제사**에게 급보함 [2]")
+    # 사용자가 말하지 않은 장소·조치는 ground_report가 "확인 필요"로 바꾼다
+    c = client_with("# 열차 화재 조치 보고서\n## 1. 발생 개요\n- 장소: 서울역\n- 내용: 열차 화재 발생\n## 2. 조치 현황\n- **관제사**에게 급보함")
     body = c.post("/chat", json={"question": "열차 화재 조치 보고서 작성해줘"}).json()
     assert body["route"] == "report" and body["file"]["title"] == "열차 화재 조치 보고서"
 
     r = c.get(f"/reports/{body['file']['id']}/docx")
     assert r.status_code == 200 and ".docx" in r.headers["content-disposition"]
     paras = [p.text for p in Document(io.BytesIO(r.content)).paragraphs]
-    assert "1. 관제사에게 급보함 [2]" in paras and any(p.startswith("[2] 2.3.4.2 화재") for p in paras)
+    assert not any("서울역" in p or "관제사에게" in p for p in paras), paras
+    assert any("열차 화재 발생" in p for p in paras) and any(p.startswith("[2] 2.3.4.2 화재") for p in paras)
     # '3. 매뉴얼상 조치 기준'은 모델 요약이 아니라 근거 원문 그대로
     assert "3. 매뉴얼상 조치 기준" in paras and "본문 1" in paras and "본문 3" in paras
 

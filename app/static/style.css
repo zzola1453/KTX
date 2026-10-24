@@ -177,6 +177,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .composer:focus-within { border-color: color-mix(in srgb, var(--brand) 50%, var(--border)); }
 .composer textarea { flex: 1; resize: none; border: 0; outline: 0; background: none; color: var(--text); font: inherit; padding: 7px 0; max-height: 200px; line-height: 1.5; }
 .composer textarea::placeholder { color: var(--muted); }
+.composer textarea:placeholder-shown { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* 좁은 화면에서 안내문이 두 줄로 잘리지 않게 */
 .send { width: 36px; height: 36px; flex: none; border: 0; border-radius: 50%; background: var(--text); color: var(--bg); display: grid; place-items: center; }
 .send:disabled { opacity: .3; cursor: default; }
 .send .i-stop { display: none; fill: currentColor; stroke: none; }
@@ -215,7 +216,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 /* 문서는 다크 모드에서도 종이처럼 흰 바탕으로 보인다 */
 .paper { max-width: 700px; margin: 0 auto; padding: 56px 64px; background: #fff; color: #111; box-shadow: var(--shadow); border-radius: 4px; }
 .md-table { border-collapse: collapse; margin: 12px 0; font-size: 14px; }
-.md-table th, .md-table td { border: 1px solid var(--border); padding: 6px 12px; text-align: left; }
+.md-table th, .md-table td { border: 1px solid var(--border); padding: 6px 12px; text-align: left; overflow-wrap: break-word; } /* body의 anywhere는 좁은 칸을 글자 단위로 쪼갠다 */
 .md-table th { background: var(--surface); font-weight: 600; }
 /* 양식 미리보기: 결재란(첫 표)은 오른쪽 위, 정보 표는 폭 전체 */
 .paper .md-table { width: 100%; }
@@ -320,7 +321,7 @@ abbr.show::after { content: attr(title); position: absolute; left: 0; top: 100%;
   flex: 1; min-width: 0; height: 36px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 14px;
 }
 .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 12px; flex: 1; min-width: 0; }
-.field input, .field textarea { flex: none; }
+.field input, .field textarea, .field select { flex: none; }
 .field textarea { height: auto; padding: 8px 10px; resize: vertical; }
 .field-row { display: flex; gap: 10px; }
 .modal-actions .primary { border-color: transparent; background: var(--brand); color: var(--brand-ink); }
@@ -470,7 +471,7 @@ abbr.show::after { content: attr(title); position: absolute; left: 0; top: 100%;
 .kpi .muted { font-size: 12px; }
 .page .card + .card, .grid2 { margin-top: 12px; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.grid2 .card, .kpis .card { margin-top: 0; }
+.page .grid2 .card, .page .kpis .card { margin-top: 0; }
 .chart { width: 100%; height: 140px; display: block; stroke: none; }
 .chart-cap { font-size: 12px; margin-bottom: 4px; }
 .chart-ticks { display: grid; grid-template-columns: repeat(6, 1fr); text-align: right; font-size: 11px; margin-top: 4px; font-variant-numeric: tabular-nums; }

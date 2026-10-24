@@ -7,10 +7,15 @@
 import re
 from dataclasses import dataclass, field
 
-# 예: CH05, E5, E-12, F3, P1, H0A, "에러코드 05"
+# 예: CH05, E5, E-12, F3, P1, H0A, "에러코드 05". 한글 조사가 바로 붙는 "PT101번", "pt101이"도 잡도록
+# \b 대신 영숫자 경계를 쓴다(파이썬 \b는 한글도 단어 문자로 본다). "고장 2대"·"알람 3회"의 숫자는 코드가 아니다.
 ERROR_CODE_RE = re.compile(
-    r"\b([A-Za-z]{1,3}-?\d{1,4}[A-Za-z]?)\b|(?:에러|오류|고장|알람)\s*(?:코드)?\s*[:#]?\s*(\d{1,4})"
+    r"(?<![A-Za-z0-9])([A-Za-z]{1,3}-?\d{1,4}[A-Za-z]?)(?![A-Za-z0-9])"
+    r"|(?:에러|오류|고장|알람)\s*(?:코드)?\s*[:#]?\s*(\d{1,4})"
+    r"(?![\d.]|\s*(?:대|회|차|건|분|초|시간|개|량|명|km|m|도|℃|단|등급|호))"
 )
+# "PT 101"처럼 띄어 쓴 코드. "DC 100V"·"MR 5" 같은 표현과 구분할 수 없어 고장코드 표에 있을 때만 코드로 본다(route의 is_code)
+SPACED_CODE_RE = re.compile(r"(?<![A-Za-z0-9])([A-Za-z]{2,3})\s(\d{2,3})(?![A-Za-z0-9])")
 # 영문+숫자라도 에러코드가 아닌 흔한 표현
 NOT_CODES = {"ktx", "srt", "psd", "ctc", "atp", "ats", "atc", "lg", "hmi", "kh-300", "kh300", "em-200", "em200"}
 NOT_CODES |= {f"m0{i}" for i in range(1, 10)} | {f"f0{i}" for i in range(1, 10)}  # 매뉴얼 ID(M01)·양식 ID(F01)
@@ -43,7 +48,7 @@ DOMAIN_RE = re.compile(
     r"|지진|폭풍|강풍|구원|탈선|전차선|신호|역무|선로|안전문|psd|비상|급보|규정|절차|취급"
     r"|소화|통화장치|제동|출입문|차량|역사|관제"
     # 임의 생성 매뉴얼(M01~M07) 설비·규정 어휘. 이게 없으면 "엘리베이터에 갇혔어"가 후속 질문으로 오인돼 직전 질문이 붙는다
-    r"|판토|팬터|vcb|변압기|주변환|견인|공기\s*압축기|mr\s*압|축전지|siv|tcms|공조|에어컨|냉방|구원"
+    r"|판토|팬터|vcb|(?<![a-z])(?:ci|mr|dcu)(?![a-z])|변압기|주변환|견인|공기\s*압축기|mr\s*압|축전지|siv|tcms|공조|에어컨|냉방|구원"
     r"|급전|변전|애자|단전|접지|발전기|정전|선로전환기|전환기|궤도|(?<!코)레일|분기기|신호기|atp|발리스|연동|폐색|수신호"
     r"|낙석|좌굴|노반|교량|승강기|엘리베이터|에스컬레이터|안전문|스크린\s*도어|수신반|유도등"
     r"|보고|경위서|감시원|보호구|인수\s*인계|점검|판정|차륜",
@@ -56,7 +61,7 @@ DOMAIN_RE = re.compile(
 # "이상"은 "5 이상"(以上)과 헷갈리므로 "이상해/이상한/이상이 있"(異常)만 본다
 VAGUE_RE = re.compile(
     r"설비|장비|기계|시설|기기|장치|고장|이상(?:해|하|한|이\s*있|이\s*생)|장애|문제|안\s*돼|작동"
-    r"|도와|긴급|급해|큰일|살려|sos",  # "도와줘"만 있는 입력을 검색하면 엉뚱한 섹션이 나온다
+    r"|도와|급해|큰일|살려|sos",  # "도와줘"만 있는 입력을 검색하면 엉뚱한 섹션이 나온다
     re.I,
 )
 SPECIFIC_RE = re.compile(
@@ -65,7 +70,7 @@ SPECIFIC_RE = re.compile(
     r"|터널|교량|지하\s*구간|지진|폭풍|강풍|풍속|폭우|폭설|호우|침수|구원|방호|무선|통신|통화|허가증|인터록|atp|ats|atc|ctc|hmi|tcms"
     r"|에어컨|냉방|난방|환기|조명|승강기|엘리베이터|에스컬레이터|변전|전원|축전지|배터리|공기\s*압축기|컴프레서"
     r"|대차|차축|주행|판넬|배전반|소화기|비상\s*(?:정지|통화|벨|버튼|경고등)|경고등|역사|사상|인명|승객|여객"
-    r"|vcb|변압기|주변환|견인|siv|공조|애자|발전기|전환기|(?<!코)레일|발리스|연동|폐색|낙석|좌굴|노반|수신반|유도등",
+    r"|vcb|(?<![a-z])(?:ci|mr|dcu)(?![a-z])|변압기|주변환|견인|siv|공조|애자|발전기|전환기|(?<!코)레일|발리스|연동|폐색|낙석|좌굴|노반|수신반|유도등",
     re.I,
 )
 
@@ -155,6 +160,7 @@ class Route:
     # 아래는 질의 처리 중(ChatService.prepare) 채운다
     answer: str | None = None  # 검색·LLM 없이 정해진 답 (에러코드 표 행)
     weak: bool = False  # 근거 선택이 아무것도 못 고름 → '근거 부족' 경고
+    statement: str | None = None  # kind="report"의 사용자 진술 (보고서 사실 확인 기준)
 
 
 # 문서의 org 메타데이터 값으로 정규화한다 (chunker.py가 section_path에서 뽑는 값과 같아야 함)
@@ -169,12 +175,15 @@ def org_hint(question: str) -> str | None:
     return found[0] if len(found) == 1 else None  # 두 기관을 비교하는 질문이면 힌트를 주지 않는다
 
 
-def route(question: str, org: str | None = None, has_error_code_docs: bool = False) -> Route:
+def route(question: str, org: str | None = None, has_error_code_docs: bool = False, is_code=None) -> Route:
+    """is_code: 코드 문자열 → 고장코드 표에 있는지 (띄어 쓴 "PT 101" 확인용). 없으면 띄어 쓴 코드는 보지 않는다."""
     codes = []
     for m in ERROR_CODE_RE.finditer(question):
         code = (m.group(1) or m.group(2) or "").upper()
         if code and code.lower() not in NOT_CODES and any(ch.isdigit() for ch in code):
             codes.append(code)
+    if is_code is not None:
+        codes += [c for m in SPACED_CODE_RE.finditer(question) if is_code(c := f"{m[1]}{m[2]}".upper())]
 
     conditions = {"org": org} if org else {}
     if is_report(question):

@@ -73,7 +73,7 @@ async function load() {
     <section class="card"><h2>일별 질문 수 (최근 30일)</h2>${dailyChart(s.by_day)}</section>
     <div class="grid2">
       <section class="card"><h2>질문 유형</h2>${hbars(s.by_route, ROUTE_NAMES)}</section>
-      <section class="card"><h2>많이 인용된 문서</h2>${hbars(s.by_doc)}</section>
+      <section class="card"><h2>많이 인용된 문서</h2>${hbars(s.by_doc, Object.fromEntries(Object.keys(s.by_doc || {}).map((k) => [k, k.split("/").pop()])))}</section>
     </div>
     <div class="grid2">
       <section class="card"><h2>자주 묻는 질문</h2>${(s.top_questions || []).length

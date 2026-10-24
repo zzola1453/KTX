@@ -75,7 +75,7 @@ pytest tests/test_chunker.py::test_이름          # 단일 테스트
 - **`/ingest`는 localhost만 허용**(사내망 배포 시 재색인 중 전체 검색 중단 방지). Windows 서버는 `scripts/start.ps1`로 실행.
 - **임의 생성(가상) 자료**: `Data/raw/synthetic/`(매뉴얼 M01~M07 .md, 고장코드·고장이력·용어집 CSV, 훈련 시나리오, 양식 F01~F05, 그림). 명세 `Context/synthetic_spec.md`, 그림 프롬프트 `Context/image_prompts.md`, 기능 계약 `Context/feature_contract.md`. 실데이터가 오면 폴더를 지우고 재색인.
 - **에러코드**: 질문의 코드가 `error_codes.csv`에 있으면 LLM 없이 표 행 + manual_ref 섹션으로 답한다(`chat.error_code_answer`). 고장 이력(`repair_report`)·용어집(`glossary`)은 일반 검색에서 빠지고 `search_cases`/`glossary()`로만 쓴다.
-- **평가 주의**: `eval/qa_golden.jsonl`·`qa_confusion.jsonl`은 PDF 섹션 번호만 정답으로 본다. 가상 매뉴얼이 같은 주제(화재·정전·승강장)를 다뤄 수치가 내려간다(hybrid hit@1 0.956→0.844, 혼동 0.857→0.714). 가상 자료용 평가셋은 아직 없음.
+- **평가**: `eval/qa_golden.jsonl`·`qa_confusion.jsonl`은 PDF 섹션 번호만 정답으로 본다. 가상 매뉴얼이 같은 주제(화재·정전·승강장)를 다뤄 수치가 낮게 나온다(hybrid hit@1 0.867, 혼동 0.786). 가상 자료는 `python scripts/eval.py --set synthetic`(`eval/qa_synthetic.jsonl`, 정답 형식 "M01 2.1" — 같은 문서의 그 절·하위 절이면 정답): hybrid hit@1 0.968, 키워드 재현율 0.893.
 
 ### 웹 UI (`app/static/`, 코레일챗 / ko-chat)
 

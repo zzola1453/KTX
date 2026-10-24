@@ -26,12 +26,36 @@ def doc_id_for(path: Path) -> str:
     return re.sub(r"[^\w가-힣-]+", "_", path.stem).strip("_")
 
 
+# 보고서 '참고 근거' 줄: "[1] 2.1.6 조치 불가 시 — synthetic/manuals/M05_….md p.2"
+REPORT_REF_RE = re.compile(r"^\[\d+\]\s+(\d+(?:\.\d+)*)\s.*—\s+(\S+)\s+p\.", re.M)
+
+
+def report_manual_ref(md: str) -> str | None:
+    """보고서의 첫 참고 근거 → 'M05 2.1' (고장 이력 manual_ref와 같은 꼴). 없으면 None.
+    manual_ref가 있어야 chat.case_related가 같은 섹션 질문에 이 보고서를 '과거 유사 사례'로 붙인다."""
+    m = REPORT_REF_RE.search(md)
+    if not m:
+        return None
+    sec, src = m[1], Path(m[2])
+    if src.suffix == ".md":
+        sec = ".".join(sec.split(".")[:2])  # Markdown 매뉴얼은 ## N.N 단위 청크 (chunk_markdown max_depth=2)
+    return f"{src.stem.split('_')[0]} {sec}"
+
+
+# 고장코드 표 행을 근거로 쓴 보고서: "[1] 승강장 안전문 PD-01 — synthetic/tables/error_codes.csv p.0"
+REPORT_CODE_RE = re.compile(r"^\[\d+\]\s.*?([A-Za-z]{1,3}-?\d{1,4})\s+—\s+\S*error_codes\.", re.M)
+# 고장·사고가 아닌 양식(F03 점검일지, F04 작업계획서, F05 인수인계서)은 색인은 하되 유사 사례로 잇지 않는다
+NOT_CASE_RE = re.compile(r"점검\s*일지|작업\s*계획서|인수\s*인계")
+
+
 def load_report(path: Path, report_id: str) -> Chunk:
     """작성된 보고서(.md) 한 건 = 청크 하나 (doc_type=repair_report)."""
-    lines = path.read_text(encoding="utf-8-sig").splitlines()
+    md = path.read_text(encoding="utf-8-sig")
+    lines = md.splitlines()
     title = next((ln[2:].strip() for ln in lines if ln.startswith("# ")), path.stem)
     text = "\n".join(t for ln in lines if (t := md_line(ln)))
     doc_id = f"report_{report_id}"
+    case = not NOT_CASE_RE.search(title)
     return Chunk(
         chunk_id=f"{doc_id}:0",
         doc_id=doc_id,
@@ -42,7 +66,8 @@ def load_report(path: Path, report_id: str) -> Chunk:
         section_title=title,
         section_path=f"작성된 보고서 > {title}",
         text=text,
-        meta={"id": report_id, "title": title},
+        error_code=(m[1].upper() if case and (m := REPORT_CODE_RE.search(md)) else None),
+        meta={"id": report_id, "title": title, "manual_ref": report_manual_ref(md) if case else None},
     )
 
 

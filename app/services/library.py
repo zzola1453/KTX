@@ -28,6 +28,11 @@ def safe_path(rel: str) -> Path:
     return p
 
 
+def canon(rel: str) -> str:
+    """검수 키로 쓸 정규 경로. 'synthetic/./a.md', 역슬래시, 절대경로가 같은 파일을 서로 다른 키로 남기지 않게."""
+    return safe_path(rel).relative_to(raw_root()).as_posix()
+
+
 def kind_of(rel: str) -> str:
     parts = rel.split("/")
     if rel.lower().endswith(".pdf"):
@@ -59,7 +64,7 @@ def load_reviews() -> dict:
 
 def save_review(rel: str, section: str | None, status: str, note: str | None, user: str | None) -> dict:
     """{path: {section: {...}}}로 덮어쓴다. section ""는 파일 전체."""
-    safe_path(rel)
+    rel = canon(rel)
     entry = {"status": status, "note": note or "", "user": user or "", "updated": datetime.now().isoformat(timespec="seconds")}
     path = get_settings().review_path
     with _lock:

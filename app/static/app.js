@@ -118,8 +118,8 @@ function decorate(el, m) {
   const ans = $(".answer", el);
   if (m.pending || !ans) return;
   applyGlossary(ans);
-  // 안내(meta)·되묻기·고장코드 표 답변의 번호 목록은 조치 단계가 아니다
-  const steps = m.file || ["meta", "clarify", "error_code"].includes(m.route) ? [] : $$(":scope > ol > li", ans);
+  // 안내(meta)·되묻기 답변의 번호 목록은 기능 목록·선택지라 조치 단계가 아니다 (고장코드 답의 '조치' 목록은 단계)
+  const steps = m.file || ["meta", "clarify"].includes(m.route) ? [] : $$(":scope > ol > li", ans);
   if (steps.length < 2) return;
   steps.forEach((li, i) => {
     const cb = document.createElement("input");
@@ -872,7 +872,8 @@ $("#handoverForm").addEventListener("submit", async (e) => {
   for (const c of state.convs.filter((x) => ids.includes(x.id))) {
     c.messages.forEach((m, i) => {
       const a = c.messages[i + 1];
-      if (m.role === "user" && a?.role === "bot" && a.content && !a.pending) {
+      // 인사·되묻기 답(설비 분류 목록)은 인계 내용이 아니다. 넣으면 요약이 그 목록을 '문의 사항'으로 지어낸다
+      if (m.role === "user" && a?.role === "bot" && a.content && !a.pending && !["meta", "clarify"].includes(a.route)) {
         items.push({ question: m.content.slice(0, 2000), answer: a.content.slice(0, 20000) });
       }
     });

@@ -6,6 +6,13 @@
   <title>자료실 · 코레일챗</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23005bac'/%3E%3Ctext x='16' y='21' font-family='sans-serif' font-size='14' font-weight='700' fill='white' text-anchor='middle'%3Eko%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/style.css">
+  <style>
+    /* 표(CSV): 글자 단위로 쪼개 세로로 길어지지 않게(코드 'TF 20 2', '중 고 장'). 넓은 표는 가로로 스크롤 */
+    .doc:has(.csv) { max-width: none; }
+    .md-table.csv td { overflow-wrap: break-word; min-width: 4em; }
+    .md-table.csv td:first-child { min-width: 0; white-space: nowrap; }
+    @media (max-width: 768px) { .md-table.csv { min-width: 760px; } }
+  </style>
 </head>
 <body>
 <div class="page">

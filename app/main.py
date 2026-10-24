@@ -256,7 +256,7 @@ def library_tree() -> list[LibraryItem]:
 def library_review(path: str = Query(..., max_length=300)) -> dict:
     """파일의 검수 결과 전체 {section: {status, note, user, updated}}. section ""는 파일 전체."""
     try:
-        library.safe_path(path)
+        path = library.canon(path)
     except ValueError:
         raise HTTPException(404, "자료가 없습니다.") from None
     return library.load_reviews().get(path, {})

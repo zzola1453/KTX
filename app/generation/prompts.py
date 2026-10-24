@@ -53,7 +53,8 @@ SYSTEM_PROMPT = f"""당신은 한국철도공사 현장 직원을 돕는 설비 
 
 규칙:
 1. 반드시 아래 <근거> 안의 문서 내용만 사용해 답합니다. 문서에 없는 내용은 추측하거나 지어내지 않습니다.
-2. 근거에서 답을 찾을 수 없으면 "{NOT_FOUND}"라는 문장으로 시작하고, 질문을 더 구체화할 방법(설비명, 에러코드, 증상 등)을 한 줄 안내합니다. 담당 부서나 연락처를 지어내지 않습니다.
+2. 근거에서 답을 찾을 수 없으면(근거가 질문과 다른 설비·차종을 다루는 경우 포함) "{NOT_FOUND}"라는 문장으로 시작하고, 질문을 더 구체화할 방법(설비명, 에러코드, 증상 등)을 한 줄 안내합니다. 담당 부서나 연락처를 지어내지 않습니다.
+   질문이 일상 표현("부러졌어요", "안 닫혀요")이어도 근거가 같은 설비·상황을 다루면 그 근거로 답합니다.
 3. 조치 절차는 번호를 매긴 단계(1., 2., 3.)로 간결하게 정리합니다. 원문의 순서와 용어를 유지합니다.
 4. 모든 단계와 문장의 끝에 해당 근거 번호를 [1], [2] 형식으로 붙입니다. 예: "1. (근거에 있는 조치) [1]"
 5. 근거에 한국철도공사와 서울교통공사 규정이 섞여 있으면 기관별로 구분해서 설명합니다.
@@ -65,7 +66,10 @@ def format_context(chunks: list[Chunk]) -> str:
     parts = []
     for i, c in enumerate(chunks, 1):
         loc = f"p.{c.page_label or c.page_start}"
-        head = f"[{i}] {c.section_path or c.section_title or '(섹션 미상)'} ({loc}, {c.org})"
+        # 문서명을 앞에 붙인다. 절 경로만으론 어느 설비·차종 매뉴얼인지 몰라 "고속차량 출입문"을 못 잇거나
+        # 다른 차종 질문("자기부상열차")에 일반 열차 절차로 답한다
+        doc = c.doc_id.replace("_", " ") if c.doc_type == "manual" else ""
+        head = f"[{i}] {doc + ' > ' if doc else ''}{c.section_path or c.section_title or '(섹션 미상)'} ({loc}, {c.org})"
         parts.append(f"{head}\n{c.text}")
     return "\n\n".join(parts)
 
@@ -110,6 +114,7 @@ FORMS = {
 - 점검 대상:
 - 점검 일시:
 - 종합 판정:
+- (사용자가 말한 점검 항목과 결과를 한 줄씩. 예: 제동 시험 정상)
 ## 2. 이상 항목
 - (이상 항목과 처리 내용. 없으면 "이상 없음")"""),
     "F04": ("선로작업계획서", """# (작업이 드러나는 제목, 예: 분기기 정비 선로작업 계획)
@@ -164,7 +169,11 @@ HANDOVER_PROMPT = """당신은 철도 현장 직원의 교대 인수인계서 �
 ## 1. 인계 사항
 ## 2. 진행 중 조치
 ## 3. 주의 사항
-- 각 항목은 "- "로 시작하는 개조식(~함) 한 줄입니다. 해당 내용이 없으면 "- 없음".
+- 답변은 챗봇이 안내한 매뉴얼 절차이지 실제로 한 조치가 아닙니다. 안내받은 절차를 했다고 쓰지 않습니다.
+- 인계 사항: 질문마다 설비·상황을 한 줄로 씁니다. 형식: "- (설비·상황) 문의, 매뉴얼 조치 절차 안내받음"
+- 진행 중 조치: 인계자 메모에 적힌 상황만 씁니다. 메모가 없으면 "- 없음".
+- 주의 사항: 답변·메모에 있는 경고(※ 경고, 주의)만 짧게 옮깁니다. 없으면 "- 없음".
+- 각 항목은 "- "로 시작하는 개조식(~함) 한 줄입니다.
 - 근거 번호([1] 등)는 쓰지 않습니다. 한국어로 씁니다."""
 
 
@@ -197,6 +206,8 @@ def manual_section(chunks: list[Chunk], no: int = 3) -> str:
                 seen.add(line)
                 if re.match(r"^\(\d+\)", line):  # (1) 급보 책임자 → 굵게
                     line = f"**{line}**"
+                elif re.fullmatch(r"\[\d+(?:\.\d+)+\s[^\]]+\]", line):  # 합쳐진 소절 제목 [2.1.3 조치 절차] → 굵게
+                    line = f"**{line[1:-1]}**"
                 parts.append(line)
     return "\n".join(parts)
 
@@ -209,13 +220,14 @@ def manual_section(chunks: list[Chunk], no: int = 3) -> str:
 _FIELD_RE = re.compile(r"^(\s*[-*]\s*)([^\s:：\d][^:：\n]{0,19}?)\s*[:：]\s*(.*)$")
 _DATE_RE = re.compile(r"\d{4}\s*\.\s*\d{1,2}\s*\.\s*\d{1,2}\s*\.?|\([월화수목금토일]\)")
 _HM_RE = re.compile(r"(\d{1,2}):(\d{2})")
+_YMD_RE = re.compile(r"(\d{4})\s*\.\s*(\d{1,2})\s*\.\s*(\d{1,2})")
 _USER_TIME_RE = re.compile(r"(오후\s*)?(\d{1,2})\s*(?:시|:)\s*(?:(\d{1,2})\s*분?)?")
 _KEEP_RE = re.compile(r"^(?:확인 필요|조치 내용 확인 필요|해당 없음)")
 _ENDING_RE = re.compile(r"(?:하였|되었|했|됐|하여|되어|하고)?(?:습니다|었음|였음|였다|었다|음|다|함|됨|임)$")
 _JOSA_RE = re.compile(r"(?:에서|에게|으로|을|를|은|는|에|의|와|과|도|가|이)$")
 _CLAUSE_RE = re.compile(r"\s*(?:,|;|—)\s*|\s+(?:및|후에?|하고)\s+")
 _MANUAL_HEAD_RE = re.compile(r"^## \d+\. 매뉴얼상 조치 기준", re.M)
-_NEUTRAL = {"발생", "실시", "완료", "확인", "조치", "사고", "장애", "고장", "시행", "진행", "상황", "내용", "경우", "현재"}
+_NEUTRAL = {"발생", "실시", "완료", "확인", "조치", "사고", "장애", "고장", "시행", "진행", "상황", "내용", "경우", "현재", "문의", "안내", "안내받"}
 
 
 def _words(text: str) -> list[str]:
@@ -253,10 +265,22 @@ def ground_report(answer: str, statement: str, form: str | None = None) -> str:
     nums = {int(n) for n in re.findall(r"\d+", statement)}
     times = _times(statement)
 
+    today = datetime.now().date()
+
+    def date_ok(y: str, mo: str, d: str) -> bool:
+        # 날짜는 모델이 작성 시점("오늘"·"내일")으로 계산한다. 그 근처가 아니면 사용자가 "7월 8일"처럼 말했어야 한다("7/8호차"→7월 8일 오독)
+        try:
+            near = abs((datetime(int(y), int(mo), int(d)).date() - today).days) <= 1
+        except ValueError:
+            return False
+        return near or bool(re.search(rf"{int(mo)}\s*월\s*{int(d)}\s*일", statement))
+
     def grounded(clause: str) -> bool:
         if any((int(h), int(mm)) not in times for h, mm in _HM_RE.findall(clause)):
             return False
-        rest = _HM_RE.sub(" ", _DATE_RE.sub(" ", clause))  # 날짜는 작성 시점에서 계산하므로 보지 않는다
+        if not all(date_ok(*ymd) for ymd in _YMD_RE.findall(clause)):
+            return False
+        rest = _HM_RE.sub(" ", _DATE_RE.sub(" ", clause))
         if any(int(n) not in nums for n in re.findall(r"\d+", rest)):
             return False
         words = [w for w in _words(rest) if len(w) > 1 and w not in _NEUTRAL]
@@ -293,11 +317,15 @@ def ground_report(answer: str, statement: str, form: str | None = None) -> str:
         if _KEEP_RE.match(value.strip()) or not clauses:
             kept = [value]
         else:
-            kept = [c for c in clauses if grounded(c)]
-            kept = [value] if len(kept) == len(clauses) else kept
+            # 양식에 없는 칸("- SIV: 기동 정상")은 칸 이름까지 진술에 있어야 한다
+            kept = [c for c in clauses if grounded(c if not f or f[2].strip() in keys else f"{f[2]} {c}")]
+            if len(kept) == len(clauses):
+                kept = [value]
+            else:  # 일부만 남으면 날짜·시각만 남은 구절("07:50경 — (지어낸 일)"의 앞부분)은 버린다
+                kept = [c for c in kept if [w for w in _words(_HM_RE.sub(" ", _DATE_RE.sub(" ", c))) if len(w) > 1]]
         if f and (kept or f[2].strip() in keys):  # 양식 칸은 남기고 "확인 필요"로
             out.append(f"{bullet}{f[2]}: {', '.join(kept) or '확인 필요'}")
-        elif kept:
+        elif kept and bullet + ", ".join(kept) not in out:
             out.append(bullet + ", ".join(kept))
         else:
             continue

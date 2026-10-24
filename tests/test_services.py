@@ -111,7 +111,10 @@ def test_unknown_error_code_searches_manuals(client):
     c, svc = client("1. 확인 [1]")
     rt = route("ZZ999 에러", has_error_code_docs=True)
     assert rt.conditions == {"doc_type": "error_code"}
+    # 코드만 물었으면 정해진 답(찾을 수 없음), 설비·증상도 말했으면 매뉴얼 전체에서 찾는다
     _, rt, hits, _ = svc.prepare("ZZ999 에러", None, None, None)
+    assert rt.answer.startswith(NOT_FOUND) and "ZZ999" in rt.answer and hits == []
+    _, rt, hits, _ = svc.prepare("ZZ999 떴는데 판토가 안 올라가", None, None, None)
     assert rt.answer is None and "doc_type" not in rt.conditions and hits
 
 

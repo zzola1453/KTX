@@ -22,7 +22,8 @@ from docx.text.paragraph import Paragraph
 
 from app.config import get_settings
 from app.generation.chat import CITE_RE, cite_numbers
-from app.generation.prompts import FORMS, HANDOVER_PROMPT, now_label
+from app.generation.prompts import _MANUAL_HEAD_RE as MANUAL_HEAD_RE
+from app.generation.prompts import FORMS, HANDOVER_PROMPT, ground_report, now_label
 from app.schemas import Source
 
 TEMPLATE = Path(__file__).resolve().parent.parent / "templates" / "report_template.docx"
@@ -36,8 +37,11 @@ def reports_dir() -> Path:
 
 def report_body(answer: str, sources: list[Source]) -> str:
     """답변에서 제목 줄을 빼고(양식 제목 칸으로 감) 인용을 정리한 뒤 '참고 근거'를 붙인다."""
-    lines = [l for l in answer.strip().splitlines() if not l.startswith("# ") and not l.strip().startswith("※")]
-    body = "\n".join(lines).strip()
+    # 모델이 붙인 "※ 현장 규정…" 문구만 뺀다. 매뉴얼 원문(매뉴얼상 조치 기준)의 "※ 경고" 줄은 안전 정보라 남긴다
+    m = MANUAL_HEAD_RE.search(answer)
+    head, tail = (answer[: m.start()], answer[m.start():]) if m else (answer, "")
+    lines = [l for l in head.strip().splitlines() if not l.startswith("# ") and not l.strip().startswith("※")]
+    body = ("\n".join(lines) + "\n\n" + tail).strip()
     # 7b는 근거 안의 세부 항목을 [2-1]처럼 붙인다. 파일에는 '참고 근거' 목록에 있는 번호만 [n]으로 남긴다
     valid = {s.ref for s in sources}
     body = CITE_RE.sub(lambda m: "".join(f"[{n}]" for n in sorted(cite_numbers(m[0]) & valid)), body)
@@ -64,10 +68,33 @@ def _para_before(anchor: Paragraph, style: str | None) -> Paragraph:
         return anchor.insert_paragraph_before()
 
 
+def _table_before(anchor: Paragraph, rows: list[list[str]]) -> None:
+    """매뉴얼 원문의 'a | b | c' 표 줄 → Word 표. 칸이 모자란 줄(비고 없음)은 빈칸."""
+    t = anchor.part.document.add_table(rows=len(rows), cols=max(len(r) for r in rows))
+    try:
+        t.style = "Table Grid"
+    except (KeyError, ValueError):  # 교체한 양식에 표 스타일이 없으면 기본
+        pass
+    for i, row in enumerate(rows):
+        for j, text in enumerate(row):
+            t.cell(i, j).text = text
+    anchor._p.addprevious(t._tbl)
+
+
 def _insert_markdown(anchor: Paragraph, md: str) -> None:
-    """anchor 문단 앞에 Markdown(제목·번호/글머리 목록·굵게)을 문단으로 넣는다. 표·링크 등은 글자 그대로."""
-    for raw in md.splitlines():
+    """anchor 문단 앞에 Markdown(제목·번호/글머리 목록·굵게·'a | b' 표)을 넣는다. 링크 등은 글자 그대로."""
+    table: list[list[str]] = []
+    for raw in md.splitlines() + [""]:
         line = raw.rstrip()
+        if " | " in line and not line.lstrip().startswith(("#", "-", "*")):
+            if not re.fullmatch(r"[\s|:-]+", line):  # |---| 구분 줄은 건너뜀
+                table.append([c.strip() for c in line.strip().strip("|").split(" | ")])
+            continue
+        if len(table) > 1:
+            _table_before(anchor, table)
+        elif table:
+            _add_runs(_para_before(anchor, None), " | ".join(table[0]))
+        table = []
         if not line.strip():
             continue
         if m := re.match(r"^(#{1,3})\s+(.*)", line):
@@ -169,7 +196,13 @@ def save_report(
     """반환값 {id, title}은 응답의 file 필드로 나가 웹 UI가 미리보기·다운로드 카드를 그린다."""
     m = re.search(r"^#\s+(.+)$", answer, re.M)
     title = m[1].strip() if m else FORMS.get(form or "F01", FORMS["F01"])[0]
-    doc = fill_template({"제목": title, "보고일시": now_label(now), **(fields or {})}, report_body(answer, sources), template_for(form))
+    # 본문의 "- 작업 일시: …" 같은 양식 칸 → 양식 머리 표의 {{작업 일시}} (F03 편성번호, F04 작업일시·구간·감시원 등)
+    mh = MANUAL_HEAD_RE.search(answer)
+    head = answer[: mh.start()] if mh else answer
+    parsed = {k.strip(): v.strip() for k, v in re.findall(r"^\s*[-*]\s*([^:\n\d][^:\n]{0,19}?)\s*:\s*(.+)$", head, re.M)}
+    doc = fill_template(
+        {**parsed, "제목": title, "보고일시": now_label(now), **(fields or {})}, report_body(answer, sources), template_for(form)
+    )
     buf = io.BytesIO()
     doc.save(buf)
 
@@ -177,7 +210,8 @@ def save_report(
     root.mkdir(parents=True, exist_ok=True)
     _purge_old(root)
     rid = uuid.uuid4().hex
-    name = re.sub(r'[\\/:*?"<>|]', " ", title).strip()[:80] or "보고서"  # Windows 파일명 금지 문자
+    # Windows 파일명 금지 문자·제어 문자, 끝의 점·공백(Windows가 지워 파일 이름이 달라짐)
+    name = re.sub(r'[\\/:*?"<>|\x00-\x1f]', " ", title)[:80].strip(" .") or "보고서"
     (root / rid).mkdir()
     (root / rid / f"{name}.docx").write_bytes(buf.getvalue())
     (root / rid / f"{name}.md").write_text(docx_to_markdown(doc), encoding="utf-8")
@@ -192,13 +226,23 @@ def report_path(rid: str, ext: str) -> Path | None:
 
 def handover_body(llm, items, from_user: str | None, to_user: str | None, note: str | None) -> str:
     """근무 중 질문·답변 → 인계 사항/진행 중 조치/주의 사항 (LLM 요약). LLM이 안 되면 질문 목록을 그대로 인계 사항으로."""
-    log_text = "\n\n".join(f"질문: {it.question}\n답변: {it.answer[:1500]}" for it in items)
+    # 50건 × 긴 답변이면 num_ctx(8192)를 넘어 Ollama가 앞(시스템 프롬프트)을 잘라낸다. 기록 전체를 약 6000자로 맞춘다
+    per = max(200, 6000 // len(items))
+    log_text = "\n\n".join(f"질문: {it.question[:300]}\n답변: {it.answer[:per] or '(없음)'}" for it in items)
     if note:
         log_text += f"\n\n인계자 메모: {note}"
     try:
         body = llm.chat([{"role": "system", "content": HANDOVER_PROMPT}, {"role": "user", "content": log_text}]).strip()
         if "## " not in body:
             raise ValueError("형식 불일치")
+        # 진행 중 조치·주의 사항에서 기록에 없는 문장(지어낸 경보·대응 등)을 걷어낸다. 빈 칸은 '없음'.
+        # 인계 사항은 질문 요약이라 그대로 둔다(빈 답변이면 7b가 프롬프트 예시를 베끼기도 해 아래에서 질문 목록으로 메운다)
+        cut = body.find("## 2.")
+        if cut > 0:
+            rest = ground_report(body[cut:], log_text, "F05").replace("- 확인 필요(작성자 기입)", "- 없음")
+            body = body[:cut] + rest
+        if "## 1. 인계 사항\n- 없음" in body:  # 인계 사항까지 비면 질문 목록이라도 남긴다
+            body = body.replace("- 없음", "\n".join(f"- {it.question[:100]}" for it in items), 1)
     except Exception:  # noqa: BLE001 — 인수인계서는 요약이 없어도 만들어져야 한다
         body = "## 1. 인계 사항\n" + "\n".join(f"- {it.question}" for it in items)
         body += "\n## 2. 진행 중 조치\n- 확인 필요\n## 3. 주의 사항\n" + (f"- {note}" if note else "- 확인 필요")

@@ -85,7 +85,7 @@ async function openFile(path, hash) {
 }
 
 async function fetchText(path) {
-  const res = await fetch(fileUrl(path));
+  const res = await request(fileUrl(path)); // 서버가 꺼졌으면 'Failed to fetch' 대신 한국어 안내
   if (!res.ok) throw new Error(res.status === 404 ? "파일이 없습니다." : await errorMessage(res));
   return res.text();
 }
@@ -158,7 +158,8 @@ function renderJsonl(text) {
 function scrollToHash(hash) {
   const el = hash && document.getElementById(decodeURIComponent(hash.slice(1)));
   if (!el) return;
-  el.scrollIntoView({ block: "center" });
+  // 화면보다 긴 요소(좁은 화면의 표 행·긴 섹션)는 가운데로 맞추면 머리가 위로 잘린다
+  el.scrollIntoView({ block: el.offsetHeight > innerHeight * 0.6 ? "start" : "center" });
   el.classList.remove("hl");
   void el.offsetWidth;
   el.classList.add("hl");
@@ -184,7 +185,7 @@ function reviewForm(sec) {
       `<button type="button" class="${v}" data-v="${v}" aria-pressed="${r?.status === v}">${l}</button>`).join("")}</div>
     <input name="note" maxlength="2000" placeholder="메모 (틀린 내용·고칠 점)" value="${esc(r?.note || "")}" aria-label="검수 메모">
     <button type="submit" class="btn">저장</button>
-    ${r ? `<small class="muted">${esc([r.user, r.updated].filter(Boolean).join(" · "))}</small>` : ""}
+    ${r ? `<small class="muted">${esc([r.user, (r.updated || "").replace("T", " ")].filter(Boolean).join(" · "))}</small>` : ""}
   </form>`;
 }
 

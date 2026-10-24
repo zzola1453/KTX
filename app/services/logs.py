@@ -52,9 +52,10 @@ def stats(top: int = 10, recent: int = 20) -> dict:
         "by_doc": dict(Counter(d for r in audit for d in set(r.get("docs", []))).most_common()),
         "top_questions": [{"q": q, "n": n} for q, n in Counter(r.get("question", "").strip() for r in audit).most_common(top)],
         "not_found": [{"ts": r.get("ts"), "q": r.get("question")} for r in audit if r.get("found") is False][-recent:][::-1],
+        "not_found_total": sum(r.get("found") is False for r in audit),  # 위 목록은 잘려서 비율 계산엔 이걸 쓴다
         "feedback": {
             "up": sum(r.get("rating") == 1 for r in fb),
             "down": sum(r.get("rating") == -1 for r in fb),
-            "recent": fb[-recent:][::-1],
+            "recent": [{k: v for k, v in r.items() if k != "answer"} for r in fb[-recent:][::-1]],  # 답변 원문(최대 2만 자)은 화면에 안 쓴다
         },
     }

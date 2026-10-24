@@ -20,7 +20,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 
 from app.deps import build_retriever, build_service  # noqa: E402
 from app.generation.chat import cite_numbers, cited_hits, is_found  # noqa: E402
-from app.retrieval.router import route  # noqa: E402
+from app.retrieval.router import fix_terms, route  # noqa: E402
 
 
 def load(path: Path) -> list[dict]:
@@ -58,7 +58,8 @@ def eval_retrieval(items: list[dict], retriever, mode: str, k: int = 5) -> dict:
     ranks = []
     misses = []
     for it in items:
-        hits = retriever.retrieve(it["question"], route(it["question"]), top_k=k, mode=mode)
+        q = fix_terms(it["question"])  # 서비스와 같이 오타·용어 교정을 거친다 (스크린도어 → 승강장 안전문)
+        hits = retriever.retrieve(q, route(q), top_k=k, mode=mode)
         r = rank_of(hits, it["gold"])
         ranks.append(r)
         if r is None:
