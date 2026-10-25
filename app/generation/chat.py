@@ -13,6 +13,7 @@ from app.generation.prompts import (
     CLARIFY_ANSWER,
     NOT_FOUND,
     REPORT_SEARCH_PROMPT,
+    RETRY_PROMPT,
     SYSTEM_PROMPT,
     build_user_prompt,
     ground_report,
@@ -98,6 +99,31 @@ def cite_numbers(answer: str) -> set[int]:
             lo, hi = int(a), int(b or a)
             nums.update(range(lo, hi + 1) if lo <= hi else (lo,))
     return nums
+
+
+SECTION_NO_RE = re.compile(r"\d+(?:\.\d+)+")
+
+
+def fix_cites(text: str, hits: list[tuple[Chunk, float]]) -> str:
+    """작은 모델이 [n] 대신 쓰는 [6.3.3], [M01 2.1], [근거 1]을 [n]으로 바꾼다. 못 맞추면 그대로 둔다 (체크박스 [ ]도 그대로)."""
+    def sub(m: re.Match) -> str:
+        inner = m.group(1).strip()
+        if CITE_RE.fullmatch(m.group(0)):
+            return m.group(0)
+        if n := re.fullmatch(r"근거\s*(\d{1,2})", inner):
+            return f"[{n.group(1)}]"
+        if not (num := SECTION_NO_RE.search(inner)):
+            return m.group(0)
+        doc = re.search(r"[A-Z]\d{2}", inner)
+        best, best_len = 0, 0  # 인용한 절과 같거나 그 상위 절인 근거 중 가장 구체적인 것
+        for i, (c, _) in enumerate(hits, 1):
+            s = c.section_no or ""
+            if s and (num.group() == s or num.group().startswith(s + ".")) and len(s) > best_len:
+                if not doc or c.doc_id.startswith(doc.group()):
+                    best, best_len = i, len(s)
+        return f"[{best}]" if best else m.group(0)
+
+    return re.sub(r"\[([^\[\]\n]{1,30})\]", sub, text)
 
 
 def cited_hits(answer: str, hits: list[tuple[Chunk, float]]) -> list[tuple[Chunk, float]]:
@@ -460,9 +486,24 @@ class ChatService:
         if rt.kind == "clarify":
             self.sessions.append(sid, question, CLARIFY_ANSWER)
             return sid, rt, [], CLARIFY_ANSWER
-        text = self._finish(rt, self.llm.chat(messages), hits)
+        text = self.llm.chat(messages)
+        if self._doubtful(rt, text, hits):
+            text = self._retry(messages, text)
+        text = self._finish(rt, fix_cites(text, hits), hits)
         self.sessions.append(sid, question, text)
         return sid, rt, hits, text
+
+    def _doubtful(self, rt, text: str, hits) -> bool:
+        """근거 선택이 근거를 골랐는데(weak 아님) 모델이 NOT_FOUND로 답했다. 7b는 같은 근거로도 물을 때마다
+        정상 답과 NOT_FOUND를 오간다("레일이 부러졌어요"). 한 번 더 확인시킨다. 보고서는 별도 규칙이라 제외."""
+        return (
+            rt.kind != "report" and bool(hits) and not is_found(text)
+            and self.selector is not None and not getattr(rt, "weak", True)
+        )
+
+    def _retry(self, messages: list[dict], text: str) -> str:
+        log.info("NOT_FOUND 재확인")
+        return self.llm.chat([*messages, {"role": "assistant", "content": text}, {"role": "user", "content": RETRY_PROMPT}])
 
     def _finish(self, rt, text: str, hits) -> str:
         """보고서면 사용자가 말하지 않은 사실을 걷어내고(ground_report) 매뉴얼 원문을 붙인다. 그 외는 그대로."""
@@ -502,10 +543,27 @@ class ChatService:
             return sid, rt, hits, report_gen()
 
         def gen() -> Iterator[str]:
-            buf = []
-            for tok in self.llm.stream(messages):
-                buf.append(tok)
-                yield tok
+            toks = iter(self.llm.stream(messages))
+            head = ""  # NOT_FOUND인지 알 만큼 모은 뒤 흘린다
+            for tok in toks:
+                head += tok
+                if len(head) >= len(NOT_FOUND):
+                    break
+            if self._doubtful(rt, head, hits):
+                getattr(toks, "close", lambda: None)()
+                toks = iter([self._retry(messages, head)])
+                head = ""
+            buf, pend = [], head
+            for tok in toks:
+                pend += tok
+                if pend.rfind("[") > pend.rfind("]") and len(pend) < 40:
+                    continue  # [6.3.3]처럼 잘못 쓴 인용을 고치려면 닫는 ]까지 모아야 한다
+                buf.append(fix_cites(pend, hits))
+                pend = ""
+                yield buf[-1]
+            if pend:
+                buf.append(fix_cites(pend, hits))
+                yield buf[-1]
             self.sessions.append(sid, question, "".join(buf))
 
         return sid, rt, hits, gen()

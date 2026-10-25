@@ -19,6 +19,7 @@ def describe_image(client, data_url: str) -> str:
         model=s.vlm_model,
         messages=[{"role": "user", "content": PHOTO_PROMPT, "images": [b64]}],
         options={"temperature": 0},
+        think=False if s.vlm_model.startswith("qwen3") else None,  # qwen3.5:9b는 답변 모델 겸 비전 모델
         keep_alive=s.keep_alive,
     )
     text = (res.message.content or "").strip().splitlines()

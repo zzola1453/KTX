@@ -74,6 +74,13 @@ def format_context(chunks: list[Chunk]) -> str:
     return "\n\n".join(parts)
 
 
+# 근거 선택이 근거를 골랐는데 NOT_FOUND로 답했을 때 한 번 더 묻는다 (chat._retry)
+RETRY_PROMPT = (
+    "근거를 다시 확인하십시오. 근거 중 질문 상황(같은 설비·증상)의 조치가 있으면 규칙대로 단계와 [n] 인용을 붙여 답하고, "
+    f'정말 없을 때만 "{NOT_FOUND}"로 답하십시오.'
+)
+
+
 def build_user_prompt(question: str, chunks: list[Chunk]) -> str:
     return f"<근거>\n{format_context(chunks)}\n</근거>\n\n질문: {question}"
 

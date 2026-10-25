@@ -69,6 +69,7 @@ pytest tests/test_chunker.py::test_이름          # 단일 테스트
 
 - **근거 선택(`selector.py`)이 이 프로젝트의 핵심 개선점.** 비슷한 섹션(터널/승강장, 한국철도공사/서울교통공사)을 LLM이 섞어 답하는 문제를 잡는다. 섹션 혼동 통과율 0.64 → 0.93. 실패하거나 빈 선택이면 원래 hits를 그대로 통과시킨다(fail-open). `SELECT_ON=false`로 끌 수 있다.
 - **인용 기반 출처 필터링.** LLM 답변의 `[n]` 표기(`[1-2]` 범위, `[1, 2]` 나열 포함 — `chat.cite_numbers`와 `app.js`의 `citeNums`를 함께 고칠 것)를 파싱해 실제로 인용된 근거만 `sources`에 넣는다(`cited_hits`). `found` 여부는 답변이 `NOT_FOUND` 상수로 시작하는지로 판정한다(`is_found`). 즉 **`prompts.py`의 규칙 4(인용 표기)와 규칙 2(NOT_FOUND 문구)를 바꾸면 API 응답 계약과 평가 지표가 같이 깨진다.**
+- **7b 보정(`chat.py`)**: 근거 선택이 근거를 골랐는데(weak 아님) NOT_FOUND로 답하면 `RETRY_PROMPT`로 한 번 더 묻는다(`_doubtful`/`_retry`). `[6.3.3]`·`[M01 2.1]`·`[근거 1]` 인용은 `fix_cites`가 `[n]`으로 고친다(스트리밍은 `]`까지 모아서). `qwen3.5:9b`는 이 PC(8GB)에서 일부 CPU로 돌아 중앙 24초(7b 4초) — 거절률만 0.8→1.0, 나머지 지표는 같거나 낮아 7b 유지.
 - **서비스 조립은 `app/deps.py` 한 곳.** API·CLI·평가 스크립트가 모두 `build_service` / `build_retriever`를 쓴다. 새 컴포넌트는 여기에 연결한다. 재색인 후에는 `reset_service()`가 BM25 인덱스를 다시 읽는다(세션 이력은 유지).
 - **세션은 sqlite**(`SessionStore`, `Data/using/sessions.db`, 최근 4턴, 최대 1000세션 LRU). 서버 재시작 후에도 남는다. CLI·평가·테스트는 `:memory:`.
 - **VRAM 8GB 환경**: LLM과 bge-m3가 GPU에서 서로 밀어내며 질문마다 재로딩된다. `EMBED_ON_CPU=true` + `LLM_MODEL=qwen2.5:7b`. `KEEP_ALIVE`(기본 24h)와 서버 시작 시 `_warm_up`이 모델을 미리 올린다(warm-up의 `num_ctx`가 질문과 다르면 첫 질문에서 재로딩됨).

@@ -64,3 +64,28 @@ def test_service_passes_only_selected_evidence_to_answer():
     answer_prompt = llm.calls[-1][-1]["content"]
     assert "터널에 정차 시" not in answer_prompt  # 혼동 근거가 답변 단계에 들어가지 않음
     assert {c.section_no for c, _ in hits} == {"2.7.3.5"}
+
+
+def test_retries_once_when_not_found_despite_selected_evidence():
+    from app.generation.prompts import NOT_FOUND
+
+    class Retr:
+        def retrieve(self, *a, **k):
+            return HITS
+
+    class FlakyLLM(ScriptedLLM):
+        def chat(self, messages, format=None):
+            self.calls.append(messages)
+            if format is not None:
+                return self.select_reply
+            return NOT_FOUND if len([m for m in self.calls if m[-1]["role"] == "user"]) <= 2 else "1. 정차 [2.7.3.5]"
+
+    llm = FlakyLLM(json.dumps({"ids": [1]}))
+    _, _, _, text = ChatService(Retr(), llm, selector=EvidenceSelector(llm)).answer("정전으로 승강장에 오래 정차하면?")
+    assert text == "1. 정차 [1]"  # 재확인 답 + 절 번호 인용을 [n]으로
+
+
+def test_fix_cites():
+    from app.generation.chat import fix_cites
+    hits = [(chunk("6.2"), 0), (chunk("6.3"), 0)]
+    assert fix_cites("가 [6.3.3] 나 [근거 1] 다 [1] 라 [ ] 마 [9.9]", hits) == "가 [2] 나 [1] 다 [1] 라 [ ] 마 [9.9]"
