@@ -1,4 +1,4 @@
-"""가상 한국철도공사 문서 양식 5종(Data/raw/synthetic/forms/*.docx + 미리보기 .md)을 만든다.
+"""가상 한국철도공사 문서 양식 6종(공문서 모양)과 기본 양식 app/templates/report_template.docx(Data/raw/synthetic/forms/*.docx + 미리보기 .md)을 만든다.
 
 자리표시자 {{제목}} {{보고일시}} {{본문}}과 본문 양식 칸 이름({{작업 일시}} 등, prompts.FORMS 골격의 "- 이름:")은 app.generation.report.fill_template 규칙을 따른다
 ({{본문}}은 단독 문단 하나, 각 자리표시자는 run 하나 안에).
@@ -9,43 +9,137 @@ import sys
 from pathlib import Path
 
 from docx import Document
+from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from docx.shared import Emu, Pt, RGBColor
+from docx.shared import Mm, Pt, RGBColor
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from app.generation.report import docx_to_markdown  # noqa: E402
+from app.generation.report import TEMPLATE, docx_to_markdown, shade  # noqa: E402
 
 OUT = ROOT / "Data" / "raw" / "synthetic" / "forms"
+# 공공기관 보고서 관행: 제목 HY헤드라인M, 본문 휴먼명조(한컴오피스 글꼴), 표 맑은 고딕. 글꼴이 없는 PC에선 Word가 비슷한 한글 글꼴로 바꿔 보여 준다
+HEAD, BODY, CELL = "HY헤드라인M", "휴먼명조", "맑은 고딕"
+
+
+def set_font(style, name, size=None, bold=None):
+    style.font.name = name
+    rf = style.element.get_or_add_rPr().get_or_add_rFonts()
+    rf.set(qn("w:eastAsia"), name)
+    for a in ("w:asciiTheme", "w:hAnsiTheme", "w:eastAsiaTheme", "w:cstheme"):  # 테마 글꼴이 이름보다 우선하므로 지운다
+        rf.attrib.pop(qn(a), None)
+    if size:
+        style.font.size = Pt(size)
+    if bold is not None:
+        style.font.bold = bold
+    style.font.color.rgb = RGBColor(0, 0, 0)
+
+
+def run_font(run, name, size, bold=None):
+    run.font.name, run.font.size, run.font.bold = name, Pt(size), bold
+    run._r.get_or_add_rPr().get_or_add_rFonts().set(qn("w:eastAsia"), name)
+
+
+def title_border(style):
+    """제목 위 굵은 선·아래 가는 선 (정부 보고서 제목 모양)."""
+    pPr = style.element.get_or_add_pPr()
+    for old in pPr.findall(qn("w:pBdr")):
+        pPr.remove(old)
+    bdr = OxmlElement("w:pBdr")
+    for side, sz in (("top", 24), ("bottom", 6)):
+        e = OxmlElement(f"w:{side}")
+        for k, v in (("val", "single"), ("sz", str(sz)), ("space", "6"), ("color", "000000")):
+            e.set(qn(f"w:{k}"), v)
+        bdr.append(e)
+    pPr.insert_element_before(bdr, "w:shd", "w:tabs", "w:spacing", "w:ind", "w:jc", "w:rPr")
+
+
+def bullet_glyph(doc, glyph="○"):
+    """List Bullet 글머리 •(Symbol 글꼴) → ○ (공문서 항목 기호)."""
+    num_id = doc.styles["List Bullet"].element.pPr.numPr.numId.val
+    numbering = doc.part.numbering_part.element
+    abs_id = numbering.num_having_numId(num_id).abstractNumId.val
+    lvl = numbering.xpath(f'w:abstractNum[@w:abstractNumId="{abs_id}"]/w:lvl[@w:ilvl="0"]')[0]
+    lvl.find(qn("w:lvlText")).set(qn("w:val"), glyph)
+    rf = lvl.find(f"{qn('w:rPr')}/{qn('w:rFonts')}")
+    if rf is not None:
+        for a in ("w:ascii", "w:hAnsi", "w:eastAsia"):
+            rf.set(qn(a), BODY)
+
+
+def page_number(doc):
+    p = doc.sections[0].footer.paragraphs[0]
+    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p.add_run("- ")
+    fld, r, t = OxmlElement("w:fldSimple"), OxmlElement("w:r"), OxmlElement("w:t")
+    fld.set(qn("w:instr"), "PAGE")
+    t.text = "1"
+    r.append(t)
+    fld.append(r)
+    p._p.append(fld)
+    p.add_run(" -")
 
 
 def new_doc() -> Document:
     doc = Document()
-    normal = doc.styles["Normal"]
-    normal.font.name, normal.font.size = "맑은 고딕", Pt(10.5)
-    normal.element.rPr.rFonts.set(qn("w:eastAsia"), "맑은 고딕")
-    for s in doc.sections:  # report_template.docx와 같은 여백
-        s.left_margin = s.right_margin = s.top_margin = s.bottom_margin = Emu(720090)
-    doc.add_paragraph().add_run("한국철도공사").bold = True
-    doc.paragraphs[0].runs[0].font.size = Pt(11)
+    st = doc.styles
+    set_font(st["Normal"], BODY, 12)
+    st["Normal"].paragraph_format.line_spacing = 1.3
+    st["Normal"].paragraph_format.space_after = Pt(4)
+    set_font(st["Title"], HEAD, 20)
+    tf = st["Title"].paragraph_format
+    tf.alignment, tf.space_before, tf.space_after = WD_ALIGN_PARAGRAPH.CENTER, Pt(12), Pt(12)
+    title_border(st["Title"])
+    for name, font, size in (("Heading 1", HEAD, 14), ("Heading 2", BODY, 13), ("Heading 3", BODY, 12)):
+        set_font(st[name], font, size, bold=font == BODY)
+        st[name].paragraph_format.space_before, st[name].paragraph_format.space_after = Pt(12), Pt(4)
+    bullet_glyph(doc)
+    for s in doc.sections:  # A4, 공문서 여백(위 30·아래 15·왼쪽 20·오른쪽 15mm)
+        s.page_width, s.page_height = Mm(210), Mm(297)
+        s.top_margin, s.bottom_margin, s.left_margin, s.right_margin = Mm(30), Mm(15), Mm(20), Mm(15)
+    page_number(doc)
+    p = doc.add_paragraph()
+    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    run_font(p.add_run("한국철도공사"), HEAD, 16)
     return doc
 
 
-def table(doc, rows):
+def table(doc, rows, labels=True, head=False):
+    """labels: 짝수 열(0, 2…)이 칸 이름 / head: 첫 행이 칸 이름. 칸 이름은 회색 바탕·굵게·가운데."""
     t = doc.add_table(rows=len(rows), cols=len(rows[0]))
     t.style = "Table Grid"
     for r, row in enumerate(rows):
         for c, text in enumerate(row):
-            t.cell(r, c).text = text
+            cell = t.cell(r, c)
+            cell.text = text
+            label = (head and r == 0) or (labels and not head and c % 2 == 0 and len(row) > 1)
+            for par in cell.paragraphs:
+                for run in par.runs:
+                    run_font(run, CELL, 10.5, label or None)
+                if label:
+                    par.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            if label:
+                shade(cell)
+    if labels and not head and len(rows[0]) > 1:  # 칸 이름 열은 좁게, 값 열이 나머지(본문 폭 175mm)
+        n = len(rows[0])
+        for row in t.rows:
+            for c, cell in enumerate(row.cells):
+                cell.width = Mm(28) if c % 2 == 0 else Mm((175 - 28 * ((n + 1) // 2)) / (n // 2))
     doc.add_paragraph()
     return t
 
 
 def approval(doc, roles):
-    """결재란: 첫 칸 '결재'를 두 줄 세로 병합."""
-    t = table(doc, [["결재", *roles], [""] * (len(roles) + 1)])
-    t.cell(0, 0).merge(t.cell(1, 0)).text = "결재"
+    """결재란(오른쪽 정렬): 첫 칸 '결재'를 두 줄 세로 병합, 서명 칸은 높게."""
+    t = table(doc, [["결재", *roles], [""] * (len(roles) + 1)], head=True)
+    t.alignment = WD_TABLE_ALIGNMENT.RIGHT
+    t.rows[1].height = Mm(15)
+    for row in t.rows:
+        for cell in row.cells:
+            cell.width = Mm(22)
+    t.cell(0, 0).merge(t.cell(1, 0))
 
 
 def title(doc, text):
@@ -53,13 +147,21 @@ def title(doc, text):
 
 
 def heading(doc, text):
-    doc.add_paragraph().add_run(text).bold = True
+    doc.add_paragraph(text, style="Heading 1")
+
+
+def end_mark(doc):
+    doc.add_paragraph("끝.").alignment = WD_ALIGN_PARAGRAPH.RIGHT
+
+
+def note(doc, text):
+    doc.add_paragraph()
+    run = doc.add_paragraph().add_run(text)
+    run.font.size, run.font.color.rgb = Pt(9), RGBColor(0x80, 0x80, 0x80)
 
 
 def finish(doc, name):
-    doc.add_paragraph()
-    run = doc.add_paragraph().add_run("※ 임의 생성(가상) 양식")
-    run.font.size, run.font.color.rgb = Pt(9), RGBColor(0x80, 0x80, 0x80)
+    note(doc, "※ 임의 생성(가상) 양식")
     doc.save(OUT / f"{name}.docx")
     (OUT / f"{name}.md").write_text(docx_to_markdown(doc), encoding="utf-8")
 
@@ -70,6 +172,7 @@ def f01():
     title(doc, "{{제목}}")
     table(doc, [["문서번호", ""], ["보고일시", "{{보고일시}}"], ["보고부서", ""], ["보고자", ""]])
     doc.add_paragraph("{{본문}}")
+    end_mark(doc)
     finish(doc, "F01_장애보고서")
 
 
@@ -92,7 +195,7 @@ def f03():
     heading(doc, "{{제목}}")
     doc.add_paragraph("{{본문}}")
     heading(doc, "특이사항")
-    table(doc, [[""]])
+    table(doc, [[""]], labels=False)
     doc.add_paragraph("확인자:                    (서명)")
     finish(doc, "F03_일일점검일지")
 
@@ -129,13 +232,25 @@ def f06():
     title(doc, "실정보고서")
     table(doc, [["건명", "{{제목}}"], ["보고일시", "{{보고일시}}"], ["보고부서", ""], ["보고자", ""]])
     doc.add_paragraph("{{본문}}")  # 견적 검토 결과(app.services.estimate.report_markdown)가 들어간다
-    heading(doc, "첨부")
-    doc.add_paragraph("1. 업체 견적서 1부.  2. 품셈 기준 산출 내역 1부.  끝.")
+    doc.add_paragraph("붙임  1. 업체 견적서 1부.")
+    doc.add_paragraph("      2. 품셈 기준 산출 내역 1부.  끝.")
     finish(doc, "F06_실정보고서")
+
+
+def default():
+    """양식 코드가 없는 보고서(F00 검토보고서 등)나 자료실 양식이 없을 때 쓰는 기본 양식."""
+    doc = new_doc()
+    approval(doc, ["담당", "팀장", "처장", "본부장"])
+    title(doc, "{{제목}}")
+    table(doc, [["문서번호", "", "보고일시", "{{보고일시}}"], ["보고부서", "", "보고자", ""]])
+    doc.add_paragraph("{{본문}}")
+    end_mark(doc)
+    note(doc, "※ 본 보고서는 코레일챗이 사내 매뉴얼을 근거로 작성한 초안입니다. 사실관계와 조치 현황은 작성자가 확인·보완하고, 현장 규정과 관제 지시를 우선하십시오.")
+    doc.save(TEMPLATE)
 
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
-    for make in (f01, f02, f03, f04, f05, f06):
+    for make in (f01, f02, f03, f04, f05, f06, default):
         make()
-    print(f"양식 6종 → {OUT}")
+    print(f"양식 6종 → {OUT}, 기본 양식 → {TEMPLATE}")

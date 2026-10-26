@@ -90,7 +90,7 @@ pytest tests/test_chunker.py::test_이름          # 단일 테스트
 - 보고서: "○○ 보고서 작성해줘"(문서 어휘 + 요청형 어미, `router.is_report`)면 `kind="report"`(기관 미지정 시 한국철도공사 우선).
   - 검색: 요청 표현을 뺀 진술을 LLM이 매뉴얼 용어 검색어로 바꾼다(`REPORT_SEARCH_PROMPT`, "뛰어들어 사망" → "사상 사고"). 주제가 없으면 직전 질문.
   - 생성: 모델은 제목·발생 개요·조치 현황만 쓰고(사용자가 말한 사실만, 안 한 조치는 "확인 필요"), '3. 매뉴얼상 조치 기준'은 `manual_section`이 근거 원문을 그대로 붙인다(7b 요약은 항목을 빠뜨리거나 지어냄). 모델은 오늘 날짜를 몰라 질문 끝에 `(작성 시점: …)`을 붙인다.
-  - 파일: `report.save_report`가 `app/templates/report_template.docx`(임의 코레일 양식: 결재란·문서번호·보고일시…, 자리표시자 `{{제목}} {{보고일시}} {{본문}}`)를 채워 `Data/using/reports/<id>/`에 .docx와 .md(채운 docx를 변환, 미리보기용)를 쓴다(7일 보관). 양식은 Word로 직접 고치면 된다.
+  - 파일: `report.save_report`가 `app/templates/report_template.docx`(임의 코레일 양식: 결재란·문서번호·보고일시…, 자리표시자 `{{제목}} {{보고일시}} {{본문}}`)를 채워 `Data/using/reports/<id>/`에 .docx와 .md(채운 docx를 변환, 미리보기용)를 쓴다(7일 보관). 양식(F01~F06·기본 양식)은 `scripts/make_forms.py`가 공문서 모양으로 만든다(A4, 제목 HY헤드라인M·본문 휴먼명조·표 맑은 고딕, 글머리 ○, '끝.'). Word로 직접 고쳐도 된다.
   - UI: 응답 `file`({id,title}) → 파일 카드(미리보기·Word·.md), `GET /reports/<id>/docx|md`.
 - `found=false`면 '찾을 수 없음' 박스로 표시한다. 마크다운은 `app.js`의 `renderMarkdown`이 번호/글머리 목록·굵게·`※` 주의 문구만 처리한다.
 

@@ -16,6 +16,8 @@ from datetime import datetime
 from pathlib import Path
 
 from docx import Document
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
 from docx.shared import Pt
 from docx.table import Table
 from docx.text.paragraph import Paragraph
@@ -68,6 +70,14 @@ def _para_before(anchor: Paragraph, style: str | None) -> Paragraph:
         return anchor.insert_paragraph_before()
 
 
+def shade(cell, fill: str = "D9D9D9") -> None:
+    """표 칸 회색 바탕 (공문서 표의 칸 이름·머리 행)."""
+    shd = OxmlElement("w:shd")
+    for k, v in (("val", "clear"), ("color", "auto"), ("fill", fill)):
+        shd.set(qn(f"w:{k}"), v)
+    cell._tc.get_or_add_tcPr().insert_element_before(shd, "w:noWrap", "w:tcMar", "w:textDirection", "w:tcFitText", "w:vAlign", "w:hideMark")
+
+
 def _table_before(anchor: Paragraph, rows: list[list[str]]) -> None:
     """매뉴얼 원문의 'a | b | c' 표 줄 → Word 표. 칸이 모자란 줄(비고 없음)은 빈칸."""
     t = anchor.part.document.add_table(rows=len(rows), cols=max(len(r) for r in rows))
@@ -78,6 +88,10 @@ def _table_before(anchor: Paragraph, rows: list[list[str]]) -> None:
     for i, row in enumerate(rows):
         for j, text in enumerate(row):
             t.cell(i, j).text = text
+            if i == 0:  # 머리 행
+                shade(t.cell(i, j))
+                for r in t.cell(i, j).paragraphs[0].runs:
+                    r.bold = True
     anchor._p.addprevious(t._tbl)
 
 
