@@ -34,7 +34,7 @@ Client ─ FastAPI ─┬─ POST /chat, /chat/stream
 |---|---|---|
 | Python | 3.11 이상 | venv 또는 conda |
 | Docker | Docker Desktop(Windows·macOS) / Docker Engine + Compose 플러그인(Linux) | **Qdrant만** 컨테이너로 실행 |
-| [Ollama](https://ollama.com/download) | 최신 (0.24.0에서 검증) | 임베딩·LLM 로컬 실행. **Docker가 아니라 호스트에 직접 설치** |
+| [Ollama](https://ollama.com/download) | 최신 (0.40에서 검증) | 임베딩·LLM 로컬 실행. **Docker가 아니라 호스트에 직접 설치** |
 | GPU | VRAM 16GB 권장 (RTX 4080 SUPER에서 검증) | `qwen2.5:14b` + `bge-m3` 동시 적재 시 약 12.1GB. CPU만 쓰면 응답이 매우 느림 |
 | GPU 8GB | RTX 3070 8GB에서 검증 | `.env`에 `LLM_MODEL=qwen2.5:7b`, `EMBED_ON_CPU=true`. 14b는 41%가 CPU로 돌아 답변 45~80초 (아래 평가 참고) |
 | 디스크 | 약 12GB 이상 | 모델 약 10GB + Qdrant·가상환경 등 |
@@ -129,10 +129,21 @@ curl localhost:6333/collections            # JSON 응답이 오면 정상
 
 ### ③ 모델 받기
 
-```bash
-ollama pull bge-m3                         # 임베딩 (1.2GB, 필수)
-ollama pull qwen2.5:14b                    # LLM (9.0GB). 저사양이면 위 macOS 표 참고해 다른 모델을 받고 .env 수정
-```
+GPU VRAM에 맞춰 **한 줄을 골라** 받고, 같은 모델 이름을 `.env`의 `LLM_MODEL`에 적습니다(④에서 `.env`를 만든 뒤).
+`.env`의 모델과 받은 모델이 다르면 채팅 화면 왼쪽 아래에 **"모델 미설치: qwen2.5:14b"** 처럼 뜨고 답변이 안 나옵니다.
+
+| GPU VRAM (`nvidia-smi`로 확인) | 받을 모델 | `.env` |
+|---|---|---|
+| 16GB 이상 | `ollama pull bge-m3`<br>`ollama pull qwen2.5:14b` (9.0GB) | `LLM_MODEL=qwen2.5:14b` (기본값 그대로) |
+| 8~12GB | `ollama pull bge-m3`<br>`ollama pull qwen2.5:7b` (4.7GB) | `LLM_MODEL=qwen2.5:7b`<br>`EMBED_ON_CPU=true` |
+| GPU 없음·저사양 | GPU PC를 서버로 쓰고 브라우저로 접속 (아래 ⑥) | |
+
+선택 기능용 모델:
+
+| 기능 | 설치 | 없으면 |
+|---|---|---|
+| 현장 사진 분석 | `ollama pull qwen2.5vl:7b` (6GB) | 사진은 무시하고 글로만 검색 (안내 문구 표시) |
+| 서버 음성 인식 | `pip install -e ".[stt]"` → 첫 사용 때 whisper small(약 0.5GB) 자동 다운로드 | 브라우저 음성 인식으로 대체 (인터넷 필요) |
 
 Windows에서 Ollama를 WSL에 설치했다면 이 명령은 WSL 터미널에서 실행합니다.
 
@@ -147,10 +158,10 @@ Windows에서 Ollama를 WSL에 설치했다면 이 명령은 WSL 터미널에서
 conda를 쓴다면 venv 대신 `conda create -n ktx python=3.11 && conda activate ktx`.
 
 ```bash
-pip install -e ".[dev]"                    # 재순위화까지 쓰려면 ".[dev,rerank]" (torch 포함, 수 GB)
+pip install -e ".[dev,stt]"                # stt: 서버 음성 인식. 재순위화까지 쓰려면 ".[dev,stt,rerank]" (torch 포함, 수 GB)
 ```
 
-`.env`에서 모델명(`LLM_MODEL`), Ollama·Qdrant 주소(`OLLAMA_URL`, `QDRANT_URL`) 등을 바꿀 수 있습니다.
+**`.env`를 만든 뒤 `LLM_MODEL`을 ③에서 받은 모델로 고칩니다.** `.env.example`의 기본값은 16GB GPU용 `qwen2.5:14b`입니다. Ollama·Qdrant 주소(`OLLAMA_URL`, `QDRANT_URL`)도 여기서 바꿉니다.
 
 ### ⑤ 색인 · ⑥ 실행
 
@@ -184,6 +195,7 @@ python scripts/ask.py                      # 또는 터미널 대화 모드 (빈
 | `permission denied ... docker.sock` (Linux) | docker 그룹 미적용 | `sudo usermod -aG docker $USER` 후 재로그인 |
 | `no configuration file provided` | 프로젝트 폴더 밖에서 compose 실행 | `docker-compose.yml`이 있는 폴더로 이동 |
 | 스택에 `ollama`와 `Connection refused` | Ollama 미실행 | macOS: 앱 실행 / Linux: `systemctl start ollama` / Windows: 트레이 아이콘 확인 |
+| 채팅 화면에 `모델 미설치: …` | `.env`의 `LLM_MODEL`/`EMBED_MODEL`을 Ollama에 안 받음 | `ollama list`로 확인 → 그 이름으로 `ollama pull` 하거나 `.env`를 받은 모델로 고친 뒤 서버 재시작 |
 | `model "..." not found` | 모델 미설치 | `ollama pull <모델명>` (`.env`의 `LLM_MODEL`과 이름이 같아야 함) |
 | `pull model manifest: 412 ... requires a newer version of Ollama` | Ollama 버전이 낮음 | Ollama 재설치(위 설치 명령)로 업데이트 |
 | 응답이 수십 초 이상 걸림 | VRAM 부족으로 CPU 사용 | `ollama ps` 확인 → 더 작은 모델로 교체 ([`Context/models.md`](Context/models.md)) |
