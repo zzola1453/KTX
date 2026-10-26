@@ -5,6 +5,7 @@ from qdrant_client.models import (
     Distance,
     FieldCondition,
     Filter,
+    FilterSelector,
     MatchAny,
     MatchValue,
     PayloadSchemaType,
@@ -57,6 +58,9 @@ class VectorStore:
         ]
         for i in range(0, len(points), batch_size):
             self.client.upsert(self.collection, points=points[i : i + batch_size])
+
+    def delete_doc(self, doc_id: str) -> None:
+        self.client.delete(self.collection, points_selector=FilterSelector(filter=build_filter({"doc_id": doc_id})))
 
     def search(
         self, vector: list[float], limit: int, conditions: dict[str, str | list[str]] | None = None

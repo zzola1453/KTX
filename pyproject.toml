@@ -14,12 +14,14 @@ dependencies = [
     "kiwipiepy",
     "rank-bm25",
     "python-docx",
+    "python-multipart",  # 자료 업로드·견적서·음성
+    "openpyxl",  # 엑셀 견적서·표
 ]
 
 [project.optional-dependencies]
 rerank = ["sentence-transformers"]
 dev = ["pytest", "httpx"]
-stt = ["faster-whisper", "python-multipart"]
+stt = ["faster-whisper"]
 
 [build-system]
 requires = ["setuptools>=68"]

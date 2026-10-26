@@ -9,8 +9,8 @@ from pathlib import Path
 
 from app.config import get_settings
 from app.ingest.chunker import chunk_markdown, chunk_pages
-from app.ingest.error_codes import TABLE_LOADERS
-from app.ingest.loader import extract_figures, load_pdf, md_line
+from app.ingest.error_codes import TABLE_LOADERS, load_any_table
+from app.ingest.loader import extract_figures, load_docx, load_pdf, load_text, md_line
 from app.retrieval.bm25 import BM25Index
 from app.retrieval.embedder import Embedder
 from app.retrieval.vector_store import VectorStore
@@ -18,7 +18,7 @@ from app.schemas import Chunk, IngestResponse
 
 log = logging.getLogger(__name__)
 TABLE_SUFFIXES = {".csv", ".xlsx"}
-SKIP_DIRS = {"forms", "images", "training"}  # 양식·그림·훈련 시나리오는 색인하지 않는다 (자료실·훈련 화면이 직접 읽음)
+SKIP_DIRS = {"forms", "images", "training", "quotes"}  # 양식·그림·훈련 시나리오·견적서 예시는 색인하지 않는다 (자료실·훈련 화면이 직접 읽음)
 
 
 def doc_id_for(path: Path) -> str:
@@ -44,8 +44,8 @@ def report_manual_ref(md: str) -> str | None:
 
 # 고장코드 표 행을 근거로 쓴 보고서: "[1] 승강장 안전문 PD-01 — synthetic/tables/error_codes.csv p.0"
 REPORT_CODE_RE = re.compile(r"^\[\d+\]\s.*?([A-Za-z]{1,3}-?\d{1,4})\s+—\s+\S*error_codes\.", re.M)
-# 고장·사고가 아닌 양식(F03 점검일지, F04 작업계획서, F05 인수인계서)은 색인은 하되 유사 사례로 잇지 않는다
-NOT_CASE_RE = re.compile(r"점검\s*일지|작업\s*계획서|인수\s*인계")
+# 고장·사고가 아닌 양식(F03 점검일지, F04 작업계획서, F05 인수인계서, F06 견적 검토·F00 검토보고서)은 색인은 하되 유사 사례로 잇지 않는다
+NOT_CASE_RE = re.compile(r"점검\s*일지|작업\s*계획서|인수\s*인계|견적|요약|검토")
 
 
 def load_report(path: Path, report_id: str) -> Chunk:
@@ -71,6 +71,35 @@ def load_report(path: Path, report_id: str) -> Chunk:
     )
 
 
+def chunks_for(path: Path, raw_dir: Path, figures_dir: Path | None = None) -> tuple[list[Chunk], int]:
+    """파일 하나 → 청크 (형식은 확장자로). 두 번째 값은 추출한 그림 수."""
+    source_file = path.relative_to(raw_dir).as_posix()
+    suffix = path.suffix.lower()
+    n_fig = 0
+    if suffix == ".pdf":
+        pages = load_pdf(path)
+        chunks = chunk_pages(pages, doc_id_for(path), source_file)
+        if figures_dir is not None:
+            cap_pages = {p.number for p in pages if p.captions}
+            figs = extract_figures(path, figures_dir, cap_pages)
+            n_fig = len(figs)
+            (figures_dir / f"{doc_id_for(path)}_figures.json").write_text(
+                json.dumps(figs, ensure_ascii=False, indent=1), encoding="utf-8"
+            )
+    elif suffix == ".md":
+        chunks = chunk_markdown(path, doc_id_for(path), source_file)
+    elif suffix in TABLE_SUFFIXES:
+        chunks = TABLE_LOADERS.get(path.stem, load_any_table)(path, doc_id_for(path), source_file)
+    elif suffix in (".docx", ".txt"):
+        # 번호 제목이 없는 일반 문서는 chunk_pages가 앞머리 섹션 하나로 모아 1000자씩 나눈다
+        pages = load_docx(path) if suffix == ".docx" else load_text(path)
+        chunks = chunk_pages(pages, doc_id_for(path), source_file, merge_wraps=False)
+    else:
+        return [], 0
+    log.info("%s: %d chunks", source_file, len(chunks))
+    return chunks, n_fig
+
+
 def build_chunks(raw_dir: Path, figures_dir: Path | None = None, reports_dir: Path | None = None) -> tuple[list[Chunk], int]:
     chunks: list[Chunk] = []
     n_fig = 0
@@ -78,32 +107,9 @@ def build_chunks(raw_dir: Path, figures_dir: Path | None = None, reports_dir: Pa
         rel = path.relative_to(raw_dir)
         if SKIP_DIRS & set(rel.parts[:-1]) or path.stem.upper() == "README":
             continue
-        source_file = rel.as_posix()
-        suffix = path.suffix.lower()
-        if suffix == ".pdf":
-            pages = load_pdf(path)
-            doc_chunks = chunk_pages(pages, doc_id_for(path), source_file)
-            chunks.extend(doc_chunks)
-            if figures_dir is not None:
-                cap_pages = {p.number for p in pages if p.captions}
-                figs = extract_figures(path, figures_dir, cap_pages)
-                n_fig += len(figs)
-                (figures_dir / f"{doc_id_for(path)}_figures.json").write_text(
-                    json.dumps(figs, ensure_ascii=False, indent=1), encoding="utf-8"
-                )
-            log.info("%s: %d pages -> %d chunks", source_file, len(pages), len(doc_chunks))
-        elif suffix == ".md":
-            doc_chunks = chunk_markdown(path, doc_id_for(path), source_file)
-            chunks.extend(doc_chunks)
-            log.info("%s: %d chunks", source_file, len(doc_chunks))
-        elif suffix in TABLE_SUFFIXES:
-            loader = TABLE_LOADERS.get(path.stem)
-            if loader is None:
-                log.warning("알 수 없는 표 %s 건너뜀 (지원: %s)", source_file, ", ".join(TABLE_LOADERS))
-                continue
-            doc_chunks = loader(path, doc_id_for(path), source_file)
-            chunks.extend(doc_chunks)
-            log.info("%s: %d rows", source_file, len(doc_chunks))
+        c, n = chunks_for(path, raw_dir, figures_dir)
+        chunks.extend(c)
+        n_fig += n
     if reports_dir is not None and reports_dir.is_dir():
         chunks.extend(load_report(p, p.parent.name) for p in sorted(reports_dir.glob("*/*.md")))
     return chunks, n_fig
@@ -201,3 +207,35 @@ def run(extract_figs: bool = True) -> IngestResponse:
     files = sorted({c.source_file for c in chunks})
     log.info("indexed %d chunks from %s", len(chunks), files)
     return IngestResponse(files=files, chunks=len(chunks), figures=n_fig)
+
+
+def remove_file(path: Path) -> None:
+    """올린 파일을 지우고 색인에서도 뺀다."""
+    s = get_settings()
+    rel = path.relative_to(s.raw_dir).as_posix()
+    path.unlink(missing_ok=True)
+    if not s.chunks_path.exists():
+        return
+    chunks = [c for c in read_jsonl(s.chunks_path) if c.source_file != rel]
+    write_jsonl(chunks, s.chunks_path)
+    VectorStore().delete_doc(doc_id_for(path))
+    BM25Index(chunks).save(s.bm25_path)
+
+
+def add_file(path: Path) -> IngestResponse:
+    """파일 하나만 색인에 넣는다(같은 파일이 있으면 교체). 전체 재색인은 임베딩을 전부 다시 해 수 분이 걸린다.
+    색인이 아직 없으면 전체 색인(run)으로 대신한다."""
+    s = get_settings()
+    store = VectorStore()
+    if not s.chunks_path.exists() or not store.count():
+        return run()
+    new, n_fig = chunks_for(path, s.raw_dir, s.figures_dir)
+    rel = path.relative_to(s.raw_dir).as_posix()
+    chunks = [c for c in read_jsonl(s.chunks_path) if c.source_file != rel] + new
+    track_changes(chunks, s.chunks_path, s.using_dir / "changes.json")
+    write_jsonl(chunks, s.chunks_path)
+    store.delete_doc(doc_id_for(path))
+    if new:
+        store.upsert(new, Embedder().embed([c.embed_text() for c in new]))
+    BM25Index(chunks).save(s.bm25_path)
+    return IngestResponse(files=[rel], chunks=len(new), figures=n_fig)

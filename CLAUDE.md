@@ -6,6 +6,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 설비 긴급 보수·유지관리 지원 챗봇 MVP. 사내 매뉴얼을 RAG로 검색하고 **로컬 LLM(Ollama)** 이 근거를 인용해 답한다. 외부 LLM API는 쓰지 않는다.
 
+**모델을 학습시키지 않는다** (코레일 자료는 외부 반출 불가). 내부망 서버에 설치한 뒤 직원이 자료실에서 올린 문서를 색인해 답한다(`POST /library/upload` → `pipeline.add_file`, 그 파일만 임베딩). 견적 검토(`app/services/estimate.py`, `/estimate`)는 품셈·노임·자재 단가 CSV로 금액을 코드가 계산하고 LLM은 공종 매칭에만 쓴다.
+
 현재 데이터는 코레일 데이터 수령 전 임시 검증용 `Data/raw/비상시조치.pdf`(철도차량운전면허 표준교재)다. 코드는 도메인 비종속이므로 `Data/raw`만 교체하고 재색인하면 된다. 상세 배경·평가 수치는 `README.md`, `Context/MVP_temp.md`(플랜), `Context/MVP_performance.md`(성능 분석)에 있다.
 
 ## 필수 사전 조건
@@ -75,6 +77,8 @@ pytest tests/test_chunker.py::test_이름          # 단일 테스트
 - **VRAM 8GB 환경**: LLM과 bge-m3가 GPU에서 서로 밀어내며 질문마다 재로딩된다. `EMBED_ON_CPU=true` + `LLM_MODEL=qwen2.5:7b`. `KEEP_ALIVE`(기본 24h)와 서버 시작 시 `_warm_up`이 모델을 미리 올린다(warm-up의 `num_ctx`가 질문과 다르면 첫 질문에서 재로딩됨).
 - **`/ingest`는 localhost만 허용**(사내망 배포 시 재색인 중 전체 검색 중단 방지). Windows 서버는 `scripts/start.ps1`로 실행.
 - **임의 생성(가상) 자료**: `Data/raw/synthetic/`(매뉴얼 M01~M07 .md, 고장코드·고장이력·용어집 CSV, 훈련 시나리오, 양식 F01~F05, 그림). 명세 `Context/synthetic_spec.md`, 그림 프롬프트 `Context/image_prompts.md`, 기능 계약 `Context/feature_contract.md`. 실데이터가 오면 폴더를 지우고 재색인.
+- **일반 자료**: 이름을 모르는 표(CSV·XLSX)는 `load_any_table`(첫 열 값이 같은 행끼리 한 청크), docx·txt는 `load_docx`/`load_text` → `chunk_pages`(번호 제목 없으면 1000자씩). 보고서 요청에 사고 어휘 없이 요약·검토를 청하면 `F00` 검토보고서(`GENERAL_REPORT_PROMPT`, `ground_report`·매뉴얼 원문 첨부 생략).
+- **견적 검토**: `pumsem_<연도>.csv`(long format: 공종 × 노무/재료/경비 항목) + `wages_<연도>.csv` + `materials_<연도>.csv`, 최신 연도 자동. 공구손료는 노무비의 3%(`TOOL_RATE`). 결과·이력은 `Data/using/estimates/`. 실정보고서 양식 `F06`(`scripts/make_forms.py`).
 - **에러코드**: 질문의 코드가 `error_codes.csv`에 있으면 LLM 없이 표 행 + manual_ref 섹션으로 답한다(`chat.error_code_answer`). 고장 이력(`repair_report`)·용어집(`glossary`)은 일반 검색에서 빠지고 `search_cases`/`glossary()`로만 쓴다.
 - **평가**: `eval/qa_golden.jsonl`·`qa_confusion.jsonl`은 PDF 섹션 번호만 정답으로 본다. 가상 매뉴얼이 같은 주제(화재·정전·승강장)를 다뤄 수치가 낮게 나온다(hybrid hit@1 0.867, 혼동 0.786). 가상 자료는 `python scripts/eval.py --set synthetic`(`eval/qa_synthetic.jsonl`, 정답 형식 "M01 2.1" — 같은 문서의 그 절·하위 절이면 정답): hybrid hit@1 0.968, 키워드 재현율 0.893.
 

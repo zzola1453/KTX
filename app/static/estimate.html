@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>견적 검토 · 코레일챗</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23005bac'/%3E%3Ctext x='16' y='21' font-family='sans-serif' font-size='14' font-weight='700' fill='white' text-anchor='middle'%3Eko%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="page">
+  <header class="page-head">
+    <a class="brand" href="/" aria-label="코레일챗 홈"><span class="logo">ko</span><span class="brand-text"><strong>코레일챗</strong><small>ko-chat</small></span></a>
+    <nav class="page-nav" aria-label="페이지">
+      <a href="/">채팅</a><a href="/library">자료실</a><a href="/training">훈련</a><a href="/estimate" aria-current="page">견적 검토</a><a href="/admin">통계</a>
+    </nav>
+    <button class="icon-btn" id="themeToggle" aria-label="화면 테마 전환" title="테마 전환"><svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
+    <label class="user-field"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><input id="userName" maxlength="50" placeholder="이름 또는 사번" aria-label="이름 또는 사번" autocomplete="off"></label>
+  </header>
+  <main class="page-body">
+    <div class="wrap">
+      <h1>견적 검토</h1>
+      <p class="lead">업체 견적서(엑셀·CSV)를 올리면 항목마다 표준품셈 기준 금액을 계산해 비교하고, 1식 항목은 재료비·노무비·경비로 나눕니다. 결과는 실정보고서 초안으로 만들 수 있습니다.</p>
+      <form class="card est-form" id="estForm">
+        <label class="field">견적서 파일 (.xlsx, .csv)<input type="file" name="file" accept=".xlsx,.csv" required></label>
+        <div class="field-row">
+          <label class="field">업체명<input name="vendor" maxlength="100" placeholder="(주)○○건설" required></label>
+          <label class="field">적정 범위 (±%)<input name="tolerance" type="number" min="0" max="100" step="1" value="10" required></label>
+        </div>
+        <label class="field">건명 (선택)<input name="title" maxlength="200" placeholder="예: ○○역 구내 궤도 보수공사"></label>
+        <button type="submit" class="btn" id="estBtn">검토하기</button>
+        <p class="muted small">예시 견적서: <a href="/files/synthetic/quotes/Q01_한빛궤도_궤도보수.xlsx" download>Q01 궤도 보수</a> · <a href="/files/synthetic/quotes/Q02_대성전기_전차선.xlsx" download>Q02 전차선</a> (가상)</p>
+      </form>
+      <section id="estResult"></section>
+    </div>
+  </main>
+</div>
+<script src="/static/common.js"></script>
+<script src="/static/estimate.js"></script>
+</body>
+</html>

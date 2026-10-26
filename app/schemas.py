@@ -168,7 +168,7 @@ class HandoverRequest(BaseModel):
 class LibraryItem(BaseModel):
     path: str  # Data/raw 기준 상대경로
     name: str
-    kind: Literal["manual", "table", "form", "image", "scenario", "readme", "pdf", "other"]
+    kind: Literal["manual", "table", "form", "image", "scenario", "quote", "upload", "readme", "pdf", "other"]
     review: dict | None = None  # {status, note, user, updated}
 
 

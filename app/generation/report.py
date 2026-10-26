@@ -86,6 +86,8 @@ def _insert_markdown(anchor: Paragraph, md: str) -> None:
     table: list[list[str]] = []
     for raw in md.splitlines() + [""]:
         line = raw.rstrip()
+        if table and re.fullmatch(r"\s*\|?[\s|:-]*-[\s|:-]*\|?", line):  # Markdown 표의 |---|---| 구분 줄
+            continue
         if " | " in line and not line.lstrip().startswith(("#", "-", "*")):
             if not re.fullmatch(r"[\s|:-]+", line):  # |---| 구분 줄은 건너뜀
                 table.append([c.strip() for c in line.strip().strip("|").split(" | ")])

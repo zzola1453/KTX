@@ -1,7 +1,7 @@
 // 자료실: 원본 자료(Data/raw) 열람 + 사람 검수. ?f=<경로>#s-2.1 / #r-12 로 바로 연다.
 "use strict";
 
-const GROUPS = { manual: "매뉴얼", table: "표", form: "양식", image: "그림", scenario: "시나리오", other: "기타" };
+const GROUPS = { upload: "올린 자료", manual: "매뉴얼", table: "표", form: "양식", quote: "견적서 예시", image: "그림", scenario: "시나리오", other: "기타" };
 const groupOf = (k) => (k === "pdf" ? "manual" : k in GROUPS ? k : "other");
 const STATUS = [["ok", "맞음"], ["wrong", "틀림"], ["unchecked", "미확인"]];
 const fileUrl = (p) => "/files/" + p.split("/").map(encodeURIComponent).join("/");
@@ -59,15 +59,18 @@ async function openFile(path, hash) {
   if (matchMedia("(max-width: 768px)").matches) $("#treeBox").open = false;
   const name = path.split("/").pop();
   const e = ext(path);
-  const dl = e === "docx" || e === "pdf" || e === "csv" ? `<a class="file-btn" href="${fileUrl(path)}" download>${ICON.download}내려받기</a>` : "";
+  const dl = ["docx", "pdf", "csv", "xlsx", "txt"].includes(e) ? `<a class="file-btn" href="${fileUrl(path)}" download>${ICON.download}내려받기</a>` : "";
+  const del = path.startsWith("uploads/") ? '<button type="button" class="file-btn" id="delUpload">삭제</button>' : "";
   viewer.innerHTML = `
     ${path.startsWith("synthetic/") ? '<div class="banner">임의 생성(가상) 자료 — 시스템 검증용이며 실제 규정·제원과 다를 수 있습니다.</div>' : ""}
-    <div class="doc-head"><div><h1>${esc(name)}</h1><small class="muted">${esc(path)}</small></div>${dl}</div>
+    <div class="doc-head"><div><h1>${esc(name)}</h1><small class="muted">${esc(path)}</small></div>${dl}${del}</div>
     <div class="review-slot" data-sec=""></div>
     <div class="doc" id="doc"><div class="thinking">불러오는 중…</div></div>`;
+  $("#delUpload")?.addEventListener("click", () => deleteUpload(path));
   const doc = $("#doc");
   try {
     if (e === "md") doc.innerHTML = renderMd(await fetchText(path), path);
+    else if (e === "xlsx" || (e === "docx" && !path.includes("/forms/"))) doc.innerHTML = '<p class="muted">미리보기가 없는 형식입니다. 내려받아 확인하세요. 내용은 색인되어 채팅 근거로 쓰입니다.</p>';
     else if (e === "docx") doc.innerHTML = `<p class="muted">Word 양식의 미리보기입니다(같은 이름의 .md). 서식은 내려받은 파일에서 확인하세요.</p>
       <article class="paper answer">${renderMarkdown(await fetchText(path.replace(/\.docx$/i, ".md")))}</article>`;
     else if (e === "csv") renderCsv(doc, await fetchText(path));
@@ -227,3 +230,43 @@ viewer.addEventListener("submit", async (e) => {
 });
 
 loadTree().then(fromUrl);
+
+// ── 자료 올리기: 저장 후 서버가 전체 재색인 → 바로 채팅 근거로 쓰인다 ─────────
+$("#uploadInput").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const label = $("#uploadLabel");
+  label.classList.add("busy");
+  label.firstChild.textContent = "색인 중…";
+  try {
+    const body = new FormData();
+    body.append("file", file);
+    const res = await request("/library/upload", { method: "POST", body });
+    if (!res.ok) throw new Error(await errorMessage(res));
+    const r = await res.json();
+    toast(`올렸습니다. 이제 채팅에서 이 자료로 물어볼 수 있습니다. (${r.chunks}개 조각)`);
+    await loadTree();
+    history.pushState(null, "", `?f=${encodeURIComponent(r.path)}`);
+    openFile(r.path, "");
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    label.classList.remove("busy");
+    label.firstChild.textContent = "자료 올리기";
+    e.target.value = "";
+  }
+});
+
+async function deleteUpload(path) {
+  try {
+    const res = await request(`/library/upload?path=${encodeURIComponent(path)}`, { method: "DELETE" });
+    if (!res.ok) throw new Error(await errorMessage(res));
+    toast("삭제했습니다. 이제 채팅 근거로 쓰이지 않습니다.");
+    history.pushState(null, "", "/library");
+    viewer.innerHTML = '<div class="viewer-empty"><h1>자료실</h1></div>';
+    cur = null;
+    loadTree();
+  } catch (err) {
+    toast(err.message);
+  }
+}

@@ -1,15 +1,15 @@
 """FastAPI 진입점.  실행: uvicorn app.main:app --port 8000"""
 
-import importlib.util
 import json
 import logging
+import re
 import threading
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -34,7 +34,7 @@ from app.schemas import (
     ReviewRequest,
     ScenarioSummary,
 )
-from app.services import library, logs, media, training
+from app.services import estimate, library, logs, media, training
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -107,6 +107,11 @@ def library_page() -> FileResponse:
 @app.get("/training", include_in_schema=False)
 def training_page() -> FileResponse:
     return _page("training.html")
+
+
+@app.get("/estimate", include_in_schema=False)
+def estimate_page() -> FileResponse:
+    return _page("estimate.html")
 
 
 @app.get("/health")
@@ -270,12 +275,103 @@ def library_review_save(req: ReviewRequest) -> dict:
         raise HTTPException(404, "자료가 없습니다.") from None
 
 
-# 업로드(multipart) 파서가 있을 때만 음성 입력을 연다. 없으면 화면은 Web Speech API로 대신한다
-if importlib.util.find_spec("python_multipart") or importlib.util.find_spec("multipart"):
-    from fastapi import File, UploadFile
+@app.post("/stt")
+async def stt(audio: UploadFile = File(...)) -> dict:
+    if not media.stt_available():
+        raise HTTPException(501, 'faster-whisper가 설치되지 않았습니다. pip install -e ".[stt]"')
+    return {"text": await run_in_threadpool(media.transcribe, await audio.read())}
 
-    @app.post("/stt")
-    async def stt(audio: UploadFile = File(...)) -> dict:
-        if not media.stt_available():
-            raise HTTPException(501, 'faster-whisper가 설치되지 않았습니다. pip install -e ".[stt]"')
-        return {"text": await run_in_threadpool(media.transcribe, await audio.read())}
+
+UPLOAD_TYPES = {".pdf", ".md", ".txt", ".docx", ".csv", ".xlsx"}
+MAX_UPLOAD = 50 * 1024 * 1024
+_ingest_lock = threading.Lock()  # 업로드가 겹쳐도 재색인은 한 번에 하나씩
+
+
+async def _read_upload(file: UploadFile, types: set[str]) -> tuple[str, bytes]:
+    name = Path(file.filename or "").name
+    if Path(name).suffix.lower() not in types:
+        raise HTTPException(400, f"지원하지 않는 파일입니다. 가능: {', '.join(sorted(types))}")
+    data = await file.read(MAX_UPLOAD + 1)
+    if len(data) > MAX_UPLOAD:
+        raise HTTPException(413, "파일이 50MB를 넘습니다.")
+    return name, data
+
+
+def _add_to_index(path: Path) -> IngestResponse:
+    with _ingest_lock:
+        res = pipeline.add_file(path)
+    reset_service()
+    return res
+
+
+@app.post("/library/upload")
+async def library_upload(file: UploadFile = File(...)) -> dict:
+    """자료실에 문서를 올리면 Data/raw/uploads/에 저장하고 그 파일만 색인에 더한다. 그 뒤로 채팅·보고서가 이 자료를 근거로 쓴다."""
+    name, data = await _read_upload(file, UPLOAD_TYPES)
+    name = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", name).strip(" .") or "upload"
+    dest = get_settings().raw_dir / "uploads" / name
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(data)
+    try:
+        res = await run_in_threadpool(_add_to_index, dest)
+    except Exception as e:  # noqa: BLE001
+        log.exception("업로드 재색인 실패")
+        raise HTTPException(500, f"저장은 했지만 색인에 실패했습니다: {e}") from e
+    return {"path": f"uploads/{name}", "chunks": res.chunks}  # 이 파일에서 나온 조각 수
+
+
+@app.delete("/library/upload")
+async def library_upload_delete(path: str = Query(..., max_length=300)) -> dict:
+    """올린 자료(uploads/ 아래)만 지울 수 있다. 매뉴얼 등 원본 자료는 서버 PC에서 관리한다."""
+    try:
+        p = library.safe_path(path)
+    except ValueError:
+        raise HTTPException(404, "자료가 없습니다.") from None
+    if not p.is_relative_to(library.raw_root() / "uploads"):
+        raise HTTPException(403, "올린 자료만 지울 수 있습니다.")
+
+    def remove():
+        with _ingest_lock:
+            pipeline.remove_file(p)
+        reset_service()
+
+    await run_in_threadpool(remove)
+    return {"ok": True}
+
+
+@app.post("/estimate/review")
+async def estimate_review(
+    file: UploadFile = File(...), vendor: str = Form("미지정 업체", max_length=100), tolerance: float = Form(10, ge=0, le=100),
+    title: str | None = Form(None, max_length=200),
+) -> dict:
+    name, data = await _read_upload(file, {".xlsx", ".csv"})
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as d:
+        path = Path(d) / name
+        path.write_bytes(data)
+        try:
+            return await run_in_threadpool(
+                estimate.review, path, vendor.strip() or "미지정 업체", tolerance / 100, get_service().llm, None, title or Path(name).stem
+            )
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+
+
+@app.get("/estimate/review/{rid}")
+def estimate_get(rid: str) -> dict:
+    if (res := estimate.load_review(rid)) is None:
+        raise HTTPException(404, "검토 결과가 없습니다.")
+    return res
+
+
+@app.post("/estimate/review/{rid}/report")
+def estimate_report(rid: str) -> dict:
+    if (res := estimate.load_review(rid)) is None:
+        raise HTTPException(404, "검토 결과가 없습니다.")
+    return save_report(estimate.report_markdown(res), [], form="F06")
+
+
+@app.get("/estimate/trends")
+def estimate_trends(vendor: str | None = Query(None, max_length=100)) -> list[dict]:
+    return estimate.trends(vendor)

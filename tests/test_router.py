@@ -126,3 +126,10 @@ def test_fix_terms_corrects_voice_typos():
     assert fix_terms("화제가 났어요 어떻게 해야돼요") == "화재가 났어요 어떻게 해야돼요"
     assert fix_terms("판토그라프가 안 올라가") == "판토그래프가 안 올라가"
     assert route(fix_terms("화제가 났어요")).kind == "manual"  # 되묻기·메타로 빠지지 않는다
+
+
+def test_summary_report_uses_general_form_unless_incident():
+    from app.retrieval.router import report_form
+    assert report_form("계약 특수조건 요약 보고서 작성해줘") == "F00"
+    assert report_form("선로전환기 장애 현황 보고서 작성해줘") == "F01"
+    assert report_form("사고 경위서 써줘") == "F02"

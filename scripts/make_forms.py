@@ -123,8 +123,19 @@ def f05():
     finish(doc, "F05_교대인수인계서")
 
 
+def f06():
+    doc = new_doc()
+    approval(doc, ["담당", "차장", "부장"])
+    title(doc, "실정보고서")
+    table(doc, [["건명", "{{제목}}"], ["보고일시", "{{보고일시}}"], ["보고부서", ""], ["보고자", ""]])
+    doc.add_paragraph("{{본문}}")  # 견적 검토 결과(app.services.estimate.report_markdown)가 들어간다
+    heading(doc, "첨부")
+    doc.add_paragraph("1. 업체 견적서 1부.  2. 품셈 기준 산출 내역 1부.  끝.")
+    finish(doc, "F06_실정보고서")
+
+
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
-    for make in (f01, f02, f03, f04, f05):
+    for make in (f01, f02, f03, f04, f05, f06):
         make()
-    print(f"양식 5종 → {OUT}")
+    print(f"양식 6종 → {OUT}")

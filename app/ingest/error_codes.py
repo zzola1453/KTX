@@ -5,6 +5,7 @@
 """
 
 import csv
+import io
 import logging
 from collections.abc import Callable
 from pathlib import Path
@@ -21,7 +22,7 @@ def read_rows(path: Path) -> list[dict[str, str]]:
         except ImportError:
             log.warning("openpyxl 미설치: %s 건너뜀", path.name)
             return []
-        ws = openpyxl.load_workbook(path, read_only=True, data_only=True).active
+        ws = openpyxl.load_workbook(io.BytesIO(path.read_bytes()), read_only=True, data_only=True).active
         rows = [["" if v is None else str(v) for v in r] for r in ws.iter_rows(values_only=True)]
         if not rows:
             return []
@@ -131,3 +132,27 @@ TABLE_LOADERS: dict[str, Callable[[Path, str, str], list[Chunk]]] = {
     "failure_history": load_failure_history,
     "glossary": load_glossary,
 }
+
+
+def load_any_table(path: Path, doc_id: str, source_file: str, max_rows: int = 20) -> list[Chunk]:
+    """이름을 모르는 표(업로드한 엑셀, 품셈·단가표 등). 첫 열 값이 같은 연속 행을 한 청크로 묶는다(품셈 공종 하나 = 한 청크).
+    본문은 행마다 '열: 값' 줄이라 BM25·임베딩 모두 읽기 좋다."""
+    rows = read_rows(path)
+    if not rows:
+        return []
+    key = next(iter(rows[0]))
+    groups: list[list[dict]] = []
+    for r in rows:
+        if groups and groups[-1][0].get(key) == r.get(key) and len(groups[-1]) < max_rows:
+            groups[-1].append(r)
+        else:
+            groups.append([r])
+    out = []
+    for i, g in enumerate(groups, 1):
+        title = " ".join(v for v in list(g[0].values())[:3] if v)[:60]
+        out.append(Chunk(
+            chunk_id=f"{doc_id}:g{i}", doc_id=doc_id, source_file=source_file, doc_type="manual",
+            page_start=0, page_end=0, section_title=title, section_path=f"{path.stem} > {title}",
+            text="\n\n".join(_lines(list(r.items())) for r in g), meta={"row": i},
+        ))
+    return out

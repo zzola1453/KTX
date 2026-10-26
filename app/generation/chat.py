@@ -35,6 +35,8 @@ log = logging.getLogger(__name__)
 MAX_TURNS = 4  # 세션당 최근 대화 턴 수 (질문·답변 한 쌍 = 1턴)
 MAX_SESSIONS = 1000  # 오래 켜 두는 사내 서버에서 세션이 끝없이 쌓이지 않게 가장 오래 안 쓴 것부터 버린다
 # 앞 질문을 이어받는 표현. 이게 있거나 설비·상황 어휘가 없으면("그럼 서울교통공사는?") 후속 질문으로 본다.
+# 일반 검토보고서(F00)의 주제가 있는지: '요약·검토' 같은 요청어를 빼고 두 글자 이상 남아야 한다
+REPORT_TOPIC_RE = re.compile(r"(?!요약|검토|분석|현황|정리|브리핑|비교)[가-힣A-Za-z0-9]{2,}")
 FOLLOWUP_RE = re.compile(r"^\s*(?:그럼|그러면|그리고|그\s*다음|다음은|또|만약|이때|그때|그런데|근데|그\s*경우)")
 
 
@@ -431,12 +433,13 @@ class ChatService:
             return sid, rt, [], []
         # 보고서 요청은 '보고서 작성해줘'를 뺀 주제로 검색한다. 주제가 없으면 직전 질문이 주제가 된다(_search_query).
         topic = strip_report(question) if rt.kind == "report" else question
-        if rt.kind == "report" and not history and not DOMAIN_RE.search(topic):
+        if rt.kind == "report" and not history and not (DOMAIN_RE.search(topic) if rt.form != "F00" else REPORT_TOPIC_RE.search(topic)):
             rt = replace(rt, kind="clarify")  # 무엇에 대한 보고서인지 알 수 없음
         if rt.kind == "clarify":
             return sid, rt, [], []
         sq = self._search_query(topic, history)
-        search = self._report_keywords(sq) if rt.kind == "report" else sq
+        # 사고 진술은 매뉴얼 용어로 바꿔 찾는다. 검토보고서(F00)는 문서 주제를 그대로 찾는다
+        search = self._report_keywords(sq) if rt.kind == "report" and rt.form != "F00" else sq
         k = top_k or get_settings().final_top_k
         # 하위 절을 합치면 여러 청크가 한 근거로 줄어드므로 넉넉히 받아 합친 뒤 k개로 자른다
         hits = merge_sections(
@@ -507,7 +510,7 @@ class ChatService:
 
     def _finish(self, rt, text: str, hits) -> str:
         """보고서면 사용자가 말하지 않은 사실을 걷어내고(ground_report) 매뉴얼 원문을 붙인다. 그 외는 그대로."""
-        if rt.kind != "report":
+        if rt.kind != "report" or rt.form == "F00":  # 검토보고서는 문서 내용을 옮기므로 사용자 진술 대조·매뉴얼 원문 첨부를 하지 않는다
             return text
         text = ground_report(text, rt.statement or "", rt.form)
         return text + self._manual_tail(rt, text, hits)

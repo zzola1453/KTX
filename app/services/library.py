@@ -11,7 +11,8 @@ from app.config import get_settings
 from app.schemas import LibraryItem
 
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"}
-KIND_BY_DIR = {"manuals": "manual", "tables": "table", "forms": "form", "images": "image", "training": "scenario"}
+KIND_BY_DIR = {"manuals": "manual", "tables": "table", "forms": "form", "images": "image", "training": "scenario",
+               "pumsem": "table", "quotes": "quote"}
 _lock = threading.Lock()
 
 
@@ -39,6 +40,8 @@ def kind_of(rel: str) -> str:
         return "pdf"
     if parts[-1].lower() == "readme.md":
         return "readme"
+    if parts[0] == "uploads":
+        return "upload"
     if len(parts) > 2 and parts[0] == "synthetic":
         return KIND_BY_DIR.get(parts[1], "other")
     return "other"
@@ -46,7 +49,7 @@ def kind_of(rel: str) -> str:
 
 def tree() -> list[LibraryItem]:
     root = raw_root()
-    files = sorted(root.glob("*.pdf")) + sorted((root / "synthetic").rglob("*"))
+    files = sorted(root.glob("*.pdf")) + sorted((root / "synthetic").rglob("*")) + sorted((root / "uploads").rglob("*"))
     reviews = load_reviews()
     out = []
     for p in files:

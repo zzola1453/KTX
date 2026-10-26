@@ -106,3 +106,30 @@ def extract_figures(path: Path, out_dir: Path, pages_with_captions: set[int], dp
                 p.get_pixmap(dpi=dpi).save(f)
                 saved.append({"file": f.name, "page": pno, "kind": "page_render"})
     return saved
+
+
+def _lines_page(lines: list[str]) -> list[Page]:
+    """줄(문단)마다 블록 하나인 한 페이지. 일반 문서(docx·txt)는 쪽 개념이 없어 1쪽으로 둔다."""
+    return [Page(1, MD_PAGE_H, [Block(0, 500, 1, 510, t) for ln in lines if (t := ln.strip())])]
+
+
+def load_text(path: Path) -> list[Page]:
+    return _lines_page(path.read_text(encoding="utf-8-sig", errors="replace").splitlines())
+
+
+def load_docx(path: Path) -> list[Page]:
+    """Word 문서: 문단과 표를 문서 순서대로. 표 행은 '칸 | 칸'으로."""
+    from docx import Document
+    from docx.table import Table
+    from docx.text.paragraph import Paragraph
+
+    doc = Document(path)
+    lines = []
+    for el in doc.element.body.iterchildren():
+        if el.tag.endswith("}p"):
+            lines.append(Paragraph(el, doc).text)
+        elif el.tag.endswith("}tbl"):
+            for row in Table(el, doc).rows:
+                cells = list(dict.fromkeys(c.text.strip() for c in row.cells))  # 병합 셀은 한 번만
+                lines.append(" | ".join(c for c in cells if c))
+    return _lines_page(lines)
