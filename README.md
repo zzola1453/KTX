@@ -1,18 +1,51 @@
-# 설비 긴급 보수·유지관리 지원 챗봇 (MVP)
+# 코레일 현업 AX 에이전트 (내부망 설치형 MVP)
 
-제안서 「생성형 AI 기반 건축설비 긴급 보수 및 유지관리 지원 챗봇 구축」의 MVP입니다.
-질문이나 에러코드를 받으면 사내 매뉴얼을 검색(RAG)하고, **로컬 LLM(Ollama)** 이 근거를 인용해 조치 절차를 답합니다.
-외부 LLM API는 쓰지 않습니다.
+제안서 「생성형 AI 기반 건축설비 긴급 보수 및 유지관리 지원 챗봇 구축」에서 시작했습니다. 지금은 **코레일 내부망에 설치해 현업 업무를 직접 처리하는 에이전트**를 목표로 합니다.
+**로컬 LLM(Ollama)** 이 사내 문서를 검색해 근거를 인용하며 답하고, 견적 검토와 보고서 작성 같은 반복 업무를 자동화합니다.
+외부 LLM API는 쓰지 않으며, 자료가 서버 밖으로 나가지 않습니다.
 
-> **모델을 학습시키지 않습니다.** 코레일 자료는 외부로 나올 수 없으므로, 이 시스템을 내부망 서버에 설치한 뒤
-> 직원이 자료실에서 문서(PDF·Word·엑셀·CSV·텍스트)를 올리면 그 자리에서 색인되어 바로 답변·보고서 근거로 쓰입니다.
-> 지금 들어 있는 자료는 시스템 검증용 `Data/raw/비상시조치.pdf`(철도차량운전면허 표준교재)와 임의 생성(가상) 자료 `Data/raw/synthetic/`입니다.
+## 추진 배경
 
-### 기능
-- **채팅(RAG)**: 올린 자료를 검색해 근거 번호와 함께 답합니다. 고장코드 조회, 과거 유사 사례, 안전 경고, 사진·음성 질문.
-- **자료 올리기** (`/library`): 올린 파일만 색인에 더합니다(문서 하나 수 초). 올린 자료는 `Data/raw/uploads/`에 남고 화면에서 지울 수 있습니다.
-- **보고서**: "○○ 장애 보고서 작성해줘"는 장애·사고 양식(F01~F05), "○○ 계약 조건 요약 보고서 작성해줘"처럼 사고 어휘 없이 요약·검토를 청하면 올린 문서를 정리한 검토보고서(F00)를 Word로 만듭니다.
-- **견적 검토** (`/estimate`): 아래 [견적 검토](#견적-검토) 참고.
+1. **처음 계획**: 코레일 매뉴얼과 업무 데이터를 받아 모델을 학습시킨 뒤 완성된 모델을 납품하려 했습니다.
+2. **보안상 데이터 반출 불가**: 코레일 현업 종사자와 미팅한 결과, 보안 때문에 데이터를 외부로 반출할 수 없다는 답을 받았습니다. 밖에서 학습시켜 납품하는 방식은 할 수 없게 되었습니다.
+3. **역제안**: 데이터를 가져오는 대신, **현업 업무 중 AX(AI 전환)를 할 수 있는 부분을 취합해 진행하자고 역제안**했습니다.
+   - 모델은 학습시키지 않습니다.
+   - 내부망 서버에 이 에이전트를 설치하고, 직원이 자료를 올리면 그 자리에서 색인해 바로 씁니다(RAG).
+   - 어떤 자료를 넣어도 그 자료를 근거로 답변하고 보고서를 작성합니다.
+4. **에이전트가 현업 AX에 집중하도록 개발했습니다.** 현업에서 요청한 업무와 진행 상황은 다음과 같습니다.
+
+| 현업 업무 | 에이전트가 하는 일 | 상태 |
+|---|---|---|
+| **견적 검토** (표준품셈 기준) | 업체 견적서(엑셀)를 올리면 항목별로 품셈 기준 금액과 비교해 과다·과소를 판정합니다. '1식' 항목은 품셈 비율로 분해하고, 실정보고서 초안까지 만듭니다. | **개발 완료** (가상 품셈 자료로 검증, [견적 검토](#견적-검토)) |
+| **보고서 작성 자동화** | 장애·사고 보고서, 사고 경위서, 점검일지, 작업계획서, 교대 인수인계서, 올린 문서의 검토보고서를 공문서 양식 Word 파일로 작성합니다. | **개발 완료** (현업 요청, 공문서 양식) |
+| 매뉴얼·규정 질의응답 | 올린 문서를 검색해 근거 번호와 함께 답합니다. 근거가 없으면 "찾을 수 없음"으로 답합니다. | 개발 완료 |
+| 고장 대응 지원 | 고장코드 조회, 과거 유사 사례, 안전 경고, 현장 사진·음성 질문 | 개발 완료 |
+| 교육·훈련 | 상황 시나리오 훈련과 채점 | 개발 완료 |
+
+### 사내 GPT와 다른 점
+
+코레일 사내 GPT는 성능이 좋지 않다고 들었습니다. 이 에이전트는 범용 대화형이 아니라 **현업 업무 하나하나에 맞춘 처리 흐름**으로 만들어, 작은 로컬 모델로도 결과가 흔들리지 않게 했습니다.
+
+- **계산은 코드가 합니다.** 견적 금액, 품셈 기준 금액, 차이율은 모두 코드로 계산합니다. LLM은 견적 항목이 어느 공종인지 애매할 때 후보 중 하나를 고르는 데만 씁니다. 그래서 숫자를 지어내지 않습니다.
+- **근거 없이 답하지 않습니다.**
+  - 답변마다 근거 문서 번호 `[n]`을 달고, 근거에 없으면 "찾을 수 없음"으로 답합니다.
+  - 비슷한 섹션을 섞어 답하는 오류는 근거 선택 단계로 막았습니다(섹션 혼동 통과율 0.64 → 0.93).
+- **보고서는 양식을 채웁니다.**
+  - 사용자가 말한 사실과 근거 원문만 씁니다. 하지 않은 조치는 "확인 필요"로 남깁니다.
+  - 결과는 공문서 양식(결재란, 휴먼명조 본문, '끝.' 표시)의 Word 파일로 나옵니다.
+- **현업 자료로 바로 씁니다.** 자료실에서 PDF·Word·엑셀·CSV·텍스트를 올리면 그 파일만 몇 초 만에 색인에 들어갑니다.
+
+> 지금 들어 있는 자료는 검증용입니다. `Data/raw/비상시조치.pdf`는 철도차량운전면허 표준교재이고, `Data/raw/synthetic/`(매뉴얼·고장코드·품셈·견적서·양식)는 임의로 만든 가상 자료입니다. 실제 자료는 내부망 설치 후 코레일이 직접 올립니다.
+
+### 화면
+
+| 화면 | 주소 | 내용 |
+|---|---|---|
+| 채팅 | `/` | 질문 → 근거 인용 답변. "○○ 장애 보고서 작성해줘"처럼 요청하면 Word 보고서(F01~F05). 사고 어휘 없이 "○○ 계약 조건 요약 보고서 작성해줘"처럼 요약·검토를 청하면 검토보고서(F00) |
+| 견적 검토 | `/estimate` | 견적서 업로드 → 항목별 품셈 비교 표 → 실정보고서(F06) |
+| 자료실 | `/library` | 자료 올리기·지우기(올린 파일만 색인), 양식·매뉴얼 미리보기 |
+| 훈련 | `/training` | 상황 시나리오 훈련 |
+| 관리 | `/admin` | 질문 통계, 답변 피드백 |
 
 ## 아키텍처
 
@@ -22,8 +55,10 @@ Client ─ FastAPI ─┬─ POST /chat, /chat/stream
                   │                                                   └─ BM25 (kiwipiepy 형태소)
                   │     → RRF 결합 → (선택) bge-reranker → 근거 선택(LLM, JSON) → 프롬프트(고른 근거+인용 규칙)
                   │     → Ollama LLM → 답변 + 인용 출처
-                  └─ POST /ingest
-                        PDF(PyMuPDF) → 머리글/쪽번호 제거·줄바꿈 복원 → 번호 제목 기준 섹션 청킹 → 임베딩 → Qdrant + BM25
+                  │     → 보고서 요청이면 공문서 양식(.docx)에 채워 저장
+                  ├─ POST /library/upload   올린 파일 하나만 청킹·임베딩해 색인에 추가 (PDF·DOCX·XLSX·CSV·TXT·MD)
+                  ├─ POST /estimate/review  견적서 → 품셈 공종 매칭(LLM은 후보 선택만) → 기준 금액 계산(코드) → 실정보고서
+                  └─ POST /ingest           Data/raw 전체 재색인
 ```
 
 | 구성 | 선택 | 이유 |
@@ -229,14 +264,18 @@ pytest
 | POST | `/ingest` | `Data/raw` 전체를 다시 색인 |
 | POST | `/chat` | `{question, session_id?, top_k?, org?}` → `{answer, found, sources[], session_id, route, model}` |
 | POST | `/chat/stream` | SSE: `meta` → `token`(여러 번) → `sources` |
+| GET | `/reports/{id}/docx` · `/reports/{id}/md` | 작성된 보고서 내려받기 (7일 보관) |
+| POST | `/handover` | 근무 중 질문·답변 → 교대 인수인계서(F05) |
+| GET | `/library/tree` | 자료실 목록 (매뉴얼·양식·표·올린 자료) |
 | POST / DELETE | `/library/upload` | 자료 올리기(multipart `file`, 그 파일만 색인) / 올린 자료 지우기(`?path=uploads/…`) |
 | POST | `/estimate/review` | multipart `file`(xlsx·csv), `vendor`, `tolerance`(%), `title` → 항목별 비교 결과 |
 | POST | `/estimate/review/{id}/report` | 실정보고서(F06) 생성 → `{id, title}`, 파일은 `GET /reports/{id}/docx` |
 | GET | `/estimate/trends?vendor=` | 업체·공종별 과거 견적 경향 |
+| GET / POST | `/glossary`, `/training/scenarios`, `/training/grade`, `/feedback`, `/admin/stats`, `/stt` | 용어집, 훈련, 피드백, 관리 통계, 서버 음성 인식 |
 
 - `sources`에는 답변에서 `[n]`으로 **실제로 인용된** 근거만 들어갑니다(섹션 번호, 경로, 인쇄 쪽번호, 기관).
 - 근거가 없으면 `found=false`, `sources=[]`이고, 답변은 "제공된 매뉴얼에서 해당 내용을 찾을 수 없습니다."로 시작합니다.
-- `session_id`를 넘기면 최근 4턴의 대화를 이어갑니다(인메모리라 서버를 재시작하면 사라짐). 후속 질문("그럼 서울교통공사는?")은 직전 질문과 합쳐서 검색합니다.
+- `session_id`를 넘기면 최근 4턴의 대화를 이어갑니다(sqlite `Data/using/sessions.db`, 서버를 재시작해도 남음). 후속 질문("그럼 서울교통공사는?")은 직전 질문과 합쳐서 검색합니다.
 - `org`로 기관 필터를 겁니다(`한국철도공사` / `서울교통공사` / `공통`).
 
 ## 견적 검토
@@ -342,13 +381,16 @@ pytest
 
 ```
 app/
-  config.py  schemas.py  deps.py  main.py
-  ingest/      loader.py(PyMuPDF) cleaner.py chunker.py pipeline.py error_codes.py(2단계 스텁)
-  retrieval/   embedder.py vector_store.py bm25.py hybrid.py(RRF) reranker.py router.py
-  generation/  prompts.py llm.py selector.py(근거 선택) chat.py(세션·인용 처리)
-scripts/  ingest.py ask.py eval.py eval_confusion.py
-eval/     qa_golden.jsonl  qa_confusion.jsonl  results/
-tests/    test_chunker.py test_router.py test_api.py test_selector.py   (외부 서비스 없이 실행)
+  config.py  schemas.py  deps.py(서비스 조립)  main.py(API·화면)
+  ingest/      loader.py(PDF·DOCX·TXT) cleaner.py chunker.py pipeline.py(전체·파일 하나 색인) error_codes.py(표 로더)
+  retrieval/   embedder.py vector_store.py bm25.py hybrid.py(RRF) reranker.py router.py synonyms.py
+  generation/  prompts.py llm.py selector.py(근거 선택) chat.py(세션·인용·7b 보정) report.py(양식 채우기)
+  services/    estimate.py(견적 검토) library.py(자료실) training.py media.py(사진·음성) safety.py logs.py
+  static/      채팅·견적 검토·자료실·훈련·관리 화면 (빌드 도구·외부 CDN 없음)
+  templates/   report_template.docx (기본 보고서 양식)
+scripts/  ingest.py ask.py eval.py eval_confusion.py make_forms.py(공문서 양식 F01~F06 생성) start.ps1(Windows 서버 실행)
+eval/     qa_golden.jsonl  qa_confusion.jsonl  qa_synthetic.jsonl  results/
+tests/    pytest 150개 (외부 서비스 없이 실행)
 ```
 
 ## 알려진 이슈 · 할 일
@@ -375,16 +417,18 @@ tests/    test_chunker.py test_router.py test_api.py test_selector.py   (외부 
 
 ### 데이터·기능
 
-- [ ] **에러코드 로더 미구현**: `load_error_code_table`이 스텁이라 CSV/XLSX를 건너뜁니다. 에러코드 검색 성능도 측정하지 못했습니다(로드맵 2번).
-- [ ] **표 본문 추출 안 됨**: `[표 2-1]` 등 일부 표는 벡터 그래픽이라 텍스트가 없습니다. → VLM/OCR 단계에서 처리합니다(로드맵 4번).
-- [ ] **세션이 인메모리**: 서버를 재시작하거나 `/ingest`를 호출하면 대화 이력이 사라집니다. 실사용 전에 Redis 같은 외부 저장소로 옮겨야 합니다.
+- [ ] **표 본문 추출 안 됨**: `[표 2-1]` 등 일부 표는 벡터 그래픽이라 텍스트가 없습니다. → VLM/OCR 단계에서 처리합니다.
+- [ ] **스캔본·HWP 견적서 미지원**: 지금은 엑셀·CSV 견적서만 읽습니다. 현업 견적서가 스캔 PDF나 HWP라면 OCR·변환이 필요합니다.
 
-## 로드맵
+## 다음 단계
 
-1. **코레일 데이터 반영**: `Data/raw` 교체 → `python scripts/ingest.py` → 평가셋 재작성 → `eval.py`로 이 기준선과 비교.
-2. **에러코드 표**: `app/ingest/error_codes.py`의 `load_error_code_table` 구현(CSV/XLSX, 컬럼: equipment, maker, code, symptom, cause, action).
-   행마다 `doc_type=error_code` 청크가 되고, 라우터가 코드 질의에 정확 매칭 필터를 겁니다.
-3. **작업 리포트 자동 생성**: `/report` — 세션 대화를 점검 결과 보고서 템플릿(JSON/Markdown)으로 변환.
-4. **VLM**: 사진을 입력받아 `qwen2.5vl:7b` / `gemma3:12b`로 설비명, 증상, 표시 코드를 텍스트로 뽑은 뒤 기존 RAG 질의와 결합.
-   매뉴얼 그림(`Data/using/figures`)은 캡션을 만들어 `figures` 컬렉션에 색인하고 도면·부품을 매칭.
-5. **UI / 모바일 앱**: 현재 API 계약(`/chat`, `/chat/stream`) 그대로 연결.
+1. **코레일에 확인할 것 (견적 검토)**
+   - 표준품셈을 엑셀로 받을 수 있는지
+   - 노임·자재 단가 출처
+   - 견적서 형식
+   - 적정 허용 범위(기본 ±10%)
+   - 실정보고서 실제 양식
+2. **내부망 설치**: 서버 PC에 설치(`scripts/start.ps1`)한 뒤, 현업이 실제 매뉴얼·품셈·양식을 자료실에 올립니다. 실제 질문으로 평가셋을 다시 만듭니다.
+3. **보고서 양식 교체**: `Data/raw/synthetic/forms/`의 가상 양식을 코레일 실제 양식(Word)으로 바꿉니다. 자리표시자 `{{제목}} {{보고일시}} {{본문}}`만 지키면 됩니다.
+4. **현업 AX 업무 추가 발굴**: 견적 검토·보고서 다음으로 자동화할 반복 업무를 현업과 함께 정합니다.
+5. **사내망 HTTPS**: 브라우저 마이크(음성 질문)는 HTTPS에서만 동작합니다.
