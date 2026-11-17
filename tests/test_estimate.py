@@ -84,3 +84,54 @@ def test_docx_loader_reads_paragraphs_and_tables(tmp_path):
     d.save(tmp_path / "a.docx")
     texts = [b.text for b in load_docx(tmp_path / "a.docx")[0].blocks]
     assert texts == ["계약 개요", "금액 | 500만원"]
+
+
+def test_blank_price_is_missing_and_item_tool_rate_and_real_over_synthetic(tmp_path):
+    syn = tmp_path / "synthetic"
+    syn.mkdir()
+    write(syn / "wages_2026.csv", "직종,단가,출처\n궤도공,999999,가상\n")
+    write(syn / "pumsem_2026.csv", "코드,공종,규격,단위,구분,항목,항목규격,수량,근거\nX-1,가상,,m,노무,궤도공,,1,가상\n")
+    real = tmp_path / "pumsem"
+    real.mkdir()
+    write(real / "wages_2026.csv", "직종,단가,출처\n궤도공,200000,노임\n보통인부,,노임\n")  # 보통인부는 단가 칸이 빔
+    write(real / "pumsem_2026.csv", "코드,공종,규격,단위,구분,항목,항목규격,수량,근거,공구손료율\n"
+          "R-1,분기기교환,#8,틀,노무,궤도공,,1,2-2-9,0.02\nR-1,분기기교환,#8,틀,노무,보통인부,,1,2-2-9,0.02\n")
+    stds, _ = e.load_standards(root=tmp_path)
+    assert set(stds) == {"R-1"}  # 같은 연도면 실자료가 가상 자료보다 우선
+    r = stds["R-1"]
+    assert r.labor == 200000 and r.expense == 200000 * 0.02  # 항목에 적힌 공구손료율
+    assert r.missing == ["보통인부"]  # 빈 단가는 0원이 아니라 단가 없음
+
+
+def test_machine_fixed_cost_and_fuel_use_without_diesel_price():
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    import machine_cost_2026 as m
+
+    w = {"건설기계운전사": 280000, "화물차운전사": 240000, "일반기계운전사": 160000}
+    rows = {(r["자재"], r["규격"]): r for r in m.compute(w)}
+    exc = rows[("굴착기+부착용집게", "0.2㎥")]
+    # 손료: 66,538천원×2,085e-7 = 13,873 + 집게 4,942천원×7,435e-7 = 3,674 (원 미만 절사)
+    assert exc["손료"] == 13873 + 3674
+    assert exc["고정분"] == 13873 + 3674 + 35000  # + 건설기계운전사 280,000÷8
+    assert exc["연료(ℓ/hr)"] == 5.8  # 경유 5.0ℓ × (1 + 집게 조합 잡재료 16%), 단가는 곱하지 않음
+    assert rows[("레일천공기", "1.49㎾")]["고정분"] == 1007 and rows[("레일천공기", "1.49㎾")]["연료(ℓ/hr)"] == 0
+
+
+def test_diesel_price_given_at_review_time(tmp_path):
+    write(tmp_path / "wages_2026.csv", "직종,단가,출처\n궤도공,200000,노임\n")
+    write(tmp_path / "materials_2026.csv", "자재,규격,단위,단가,구분,출처,연료(ℓ/hr)\n"
+          "굴착기,0.2㎥,hr,50000,경비,계산,5.8\n경유,,ℓ,,연료,매주,\n")
+    write(tmp_path / "pumsem_2026.csv", "코드,공종,규격,단위,구분,항목,항목규격,수량,근거\n"
+          "G-1,자갈철거,,m3,노무,궤도공,,0.1,제1절\nG-1,자갈철거,,m3,경비,굴착기,0.2㎥,0.1,제1절\n")
+    stds, info = e.load_standards(root=tmp_path)  # 경유 단가 없음 → 0원으로 넣지 않고 빠진 항목
+    assert stds["G-1"].missing == ["경유 단가"] and info["diesel"] is None
+    stds, info = e.load_standards(root=tmp_path, diesel=1500)
+    g = stds["G-1"]
+    assert g.missing == [] and info["diesel_source"] == "검토 시 입력"
+    assert g.expense == 20000 * e.TOOL_RATE + 0.1 * 50000 + 0.1 * 5.8 * 1500  # 공구손료 + 장비 고정분 + 연료
+    write(tmp_path / "materials_2026.csv", "자재,규격,단위,단가,구분,출처,연료(ℓ/hr)\n"
+          "굴착기,0.2㎥,hr,50000,경비,계산,5.8\n경유,,ℓ,1600,연료,매주,\n")
+    assert e.load_standards(root=tmp_path)[1]["diesel_source"] == "단가표 기본값"  # 입력이 없으면 단가표 값

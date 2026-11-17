@@ -343,6 +343,7 @@ async def library_upload_delete(path: str = Query(..., max_length=300)) -> dict:
 async def estimate_review(
     file: UploadFile = File(...), vendor: str = Form("미지정 업체", max_length=100), tolerance: float = Form(10, ge=0, le=100),
     title: str | None = Form(None, max_length=200),
+    diesel: float | None = Form(None, gt=0, le=10000),  # 경유 원/ℓ (매주 바뀌어 검토 때 입력)
 ) -> dict:
     name, data = await _read_upload(file, {".xlsx", ".csv"})
     import tempfile
@@ -352,7 +353,7 @@ async def estimate_review(
         path.write_bytes(data)
         try:
             return await run_in_threadpool(
-                estimate.review, path, vendor.strip() or "미지정 업체", tolerance / 100, get_service().llm, None, title or Path(name).stem
+                estimate.review, path, vendor.strip() or "미지정 업체", tolerance / 100, get_service().llm, None, title or Path(name).stem, diesel
             )
         except ValueError as e:
             raise HTTPException(400, str(e)) from e
@@ -370,6 +371,63 @@ def estimate_report(rid: str) -> dict:
     if (res := estimate.load_review(rid)) is None:
         raise HTTPException(404, "검토 결과가 없습니다.")
     return save_report(estimate.report_markdown(res), [], form="F06")
+
+
+@app.post("/estimate/auto")
+async def estimate_auto(
+    file: UploadFile = File(...), vendor: str = Form("미지정 업체", max_length=100), tolerance: float = Form(10, ge=0, le=100),
+    title: str | None = Form(None, max_length=200), diesel: float | None = Form(None, gt=0, le=10000),
+) -> EventSourceResponse:
+    """견적서 한 번 올리면 검토 → 원인 분석(에이전트) → 실정보고서 초안까지 이어서 만든다.
+    SSE: review(검토 결과) → step*(에이전트 도구 실행) → final(원인 분석) → report({id, title}) | error.
+    보고서는 '초안'이다. 금액·판정은 코드가 계산하고, 원인 분석 절에는 'AI 보조 분석, 담당자 검토 필요'가 붙는다."""
+    from app.agent.estimate_agent import EstimateAgent
+
+    name, data = await _read_upload(file, {".xlsx", ".csv"})
+    vendor = vendor.strip() or "미지정 업체"
+    svc = get_service()
+
+    def events():
+        import tempfile
+
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                path = Path(d) / name
+                path.write_bytes(data)
+                res = estimate.review(path, vendor, tolerance / 100, svc.llm, None, title or Path(name).stem, diesel)
+            yield {"event": "review", "data": json.dumps(res, ensure_ascii=False)}
+            for ev in EstimateAgent(svc.llm, svc.retriever).run(res):
+                yield {"event": ev["type"], "data": json.dumps(ev, ensure_ascii=False)}
+            f = save_report(estimate.report_markdown(estimate.load_review(res["id"])), [], form="F06")
+            yield {"event": "report", "data": json.dumps(f, ensure_ascii=False)}
+        except ValueError as e:  # 견적서 형식·기준 자료 문제 → 사용자에게 그대로 보여 준다
+            yield {"event": "error", "data": json.dumps({"message": str(e)}, ensure_ascii=False)}
+        except Exception as e:  # noqa: BLE001
+            log.exception("견적 자동 검토 실패")
+            yield {"event": "error", "data": json.dumps({"message": f"자동 검토 중 오류: {e}"}, ensure_ascii=False)}
+
+    return EventSourceResponse(events())
+
+
+@app.post("/estimate/review/{rid}/agent")
+def estimate_agent(rid: str) -> EventSourceResponse:
+    """견적 검토 에이전트(시제품). SSE: step(도구 실행마다: tool, label, item, observation, auto) → final(analysis, questions, dropped)
+    결과는 검토 결과에 저장되어 이후 실정보고서에 '항목별 원인 분석'으로 들어간다."""
+    from app.agent.estimate_agent import EstimateAgent
+
+    if (res := estimate.load_review(rid)) is None:
+        raise HTTPException(404, "검토 결과가 없습니다.")
+    svc = get_service()
+
+    def events():
+        try:
+            for ev in EstimateAgent(svc.llm, svc.retriever).run(res):
+                yield {"event": ev["type"], "data": json.dumps(ev, ensure_ascii=False)}
+        except Exception as e:  # noqa: BLE001
+            log.exception("견적 에이전트 실패")
+            yield {"event": "error", "data": json.dumps({"message": str(e)}, ensure_ascii=False)}
+
+    return EventSourceResponse(events())
 
 
 @app.get("/estimate/trends")

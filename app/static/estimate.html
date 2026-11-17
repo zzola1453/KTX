@@ -27,7 +27,12 @@
           <label class="field">업체명<input name="vendor" maxlength="100" placeholder="(주)○○건설" required></label>
           <label class="field">적정 범위 (±%)<input name="tolerance" type="number" min="0" max="100" step="1" value="10" required></label>
         </div>
-        <label class="field">건명 (선택)<input name="title" maxlength="200" placeholder="예: ○○역 구내 궤도 보수공사"></label>
+        <div class="field-row">
+          <label class="field">건명 (선택)<input name="title" maxlength="200" placeholder="예: ○○역 구내 궤도 보수공사"></label>
+          <label class="field">경유 단가 (원/ℓ)<input name="diesel" id="diesel" type="number" min="1" max="10000" step="1" placeholder="예: 오피넷 주간 평균"></label>
+        </div>
+        <p class="muted small">경유 단가는 매주 바뀌어 단가표에 넣지 않습니다. 장비 연료비 계산에만 쓰고, 비워 두면 연료비가 들어가는 공종은 '경유 단가 없음'으로 표시합니다.</p>
+        <label class="check-row"><input type="checkbox" id="autoAll" checked> 원인 분석과 실정보고서 초안까지 한 번에 만들기</label>
         <button type="submit" class="btn" id="estBtn">검토하기</button>
         <p class="muted small">예시 견적서: <a href="/files/synthetic/quotes/Q01_한빛궤도_궤도보수.xlsx" download>Q01 궤도 보수</a> · <a href="/files/synthetic/quotes/Q02_대성전기_전차선.xlsx" download>Q02 전차선</a> (가상)</p>
       </form>

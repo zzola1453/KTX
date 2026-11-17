@@ -76,15 +76,27 @@ def latest_year(root: Path | None = None) -> int | None:
     return max(years, default=None)
 
 
-def load_standards(year: int | None = None, root: Path | None = None) -> tuple[dict[str, Standard], dict]:
-    """품셈 × 노임 × 자재 단가 → 공종별 단위 기준 금액. 두 번째 값은 보고서에 적을 기준 정보."""
+def load_standards(year: int | None = None, root: Path | None = None, diesel: float | None = None) -> tuple[dict[str, Standard], dict]:
+    """품셈 × 노임 × 자재 단가 → 공종별 단위 기준 금액. 두 번째 값은 보고서에 적을 기준 정보.
+    장비 행의 '연료(ℓ/hr)'에는 경유 단가(diesel, 검토 때 입력)를 곱해 경비에 더한다. 매주 바뀌는 값이라 단가표에 넣지 않는다.
+    diesel이 없으면 단가표의 '경유' 행을 쓰고, 그것도 없으면 연료비를 0원으로 넣지 않고 '경유 단가'를 빠진 항목으로 남긴다."""
     root = root or get_settings().raw_dir
     year = year or latest_year(root)
     if year is None:
         return {}, {}
-    find = lambda name: next(iter(sorted(root.rglob(f"{name}_{year}.csv"))), None)  # noqa: E731
-    wages = {r["직종"]: (_num(r["단가"]) or 0, r.get("출처", "")) for r in read_rows(find("wages"))} if find("wages") else {}
-    mats = {(r["자재"], r.get("규격", "")): (_num(r["단가"]) or 0, r.get("출처", "")) for r in read_rows(find("materials"))} if find("materials") else {}
+    # 같은 연도가 실자료와 가상 자료(synthetic/)에 다 있으면 실자료를 쓴다
+    find = lambda name: next(iter(sorted(root.rglob(f"{name}_{year}.csv"), key=lambda p: ("synthetic" in p.parts, str(p)))), None)  # noqa: E731
+    # 단가 칸이 빈 행(양식만 채운 상태)은 0원이 아니라 '단가 없음'으로 본다
+    wages = {r["직종"]: (v, r.get("출처", "")) for r in read_rows(find("wages")) if (v := _num(r.get("단가"))) is not None} if find("wages") else {}
+    mat_rows = read_rows(find("materials")) if find("materials") else []
+    mats = {(r["자재"], r.get("규격", "")): (v, r.get("출처", "")) for r in mat_rows
+            if (v := _num(r.get("단가"))) is not None and r.get("구분") != "연료"}
+    fuel = {(r["자재"], r.get("규격", "")): v for r in mat_rows if (v := _num(r.get("연료(ℓ/hr)")))}
+    if diesel is None:
+        diesel = next((v for r in mat_rows if r["자재"] == "경유" and (v := _num(r.get("단가")))), None)
+        diesel_src = "단가표 기본값" if diesel else ""
+    else:
+        diesel_src = "검토 시 입력"
     stds: dict[str, Standard] = {}
     for r in read_rows(find("pumsem")):
         s = stds.setdefault(r["코드"], Standard(r["코드"], r["공종"], r.get("규격", ""), _unit(r["단위"]), r.get("근거", "")))
@@ -96,7 +108,7 @@ def load_standards(year: int | None = None, root: Path | None = None) -> tuple[d
                 s.missing.append(item)
                 continue
             s.labor += q * price
-            s.expense += q * price * TOOL_RATE
+            s.expense += q * price * (_num(r.get("공구손료율")) or TOOL_RATE)  # 항목에 명시된 율(예: 인력품의 2%)이 있으면 그것
             s.detail.append(f"{item} {q:g}인 × {price:,.0f}원")
         else:
             price = mats.get((item, spec), mats.get((item, ""), (None, "")))[0]
@@ -108,11 +120,18 @@ def load_standards(year: int | None = None, root: Path | None = None) -> tuple[d
             else:
                 s.expense += q * price
             s.detail.append(f"{item} {spec} {q:g} × {price:,.0f}원".replace("  ", " "))
+            if lph := fuel.get((item, spec)) or fuel.get((item, "")):
+                if diesel:
+                    s.expense += q * lph * diesel
+                    s.detail.append(f"└ 경유 {q:g}hr × {lph:g}ℓ × {diesel:,.0f}원")
+                elif "경유 단가" not in s.missing:
+                    s.missing.append("경유 단가")
     info = {
         "year": year,
         "wage_source": next(iter({src for _, src in wages.values()}), ""),
         "material_source": ", ".join(sorted({src for _, src in mats.values()})),
         "tool_rate": TOOL_RATE,
+        "diesel": diesel, "diesel_source": diesel_src,
     }
     return stds, info
 
@@ -165,13 +184,17 @@ def _bigrams(s: str) -> set[str]:
 
 
 def candidates(item: dict, stds: dict[str, Standard], k: int = 5) -> list[tuple[float, Standard]]:
-    """항목명+규격과 공종명+규격의 글자 2-gram 겹침(Jaccard). 단위가 같으면 가산."""
-    q = _bigrams(f"{item['name']} {item.get('spec', '')}")
+    """이름은 항목명↔공종명 글자 2-gram Jaccard(0.7), 규격은 견적 규격이 공종 규격에 얼마나 들어 있는지(0.3), 단위가 같으면 +0.1.
+    실제 품셈은 규격이 길어서("50kg 교량구간 3시간 차단 시공구간 30m 이하") 이름과 합쳐 Jaccard를 내면 이름이 묻힌다."""
+    qn = _bigrams(item["name"])
+    qs = _bigrams(item.get("spec") or "") if item.get("spec") else set()
     unit = _unit(item.get("unit", ""))
     scored = []
     for s in stds.values():
-        b = _bigrams(f"{s.name} {s.spec}")
-        score = len(q & b) / len(q | b) + (0.1 if unit and unit == s.unit else 0)
+        sn = _bigrams(s.name)
+        name = len(qn & sn) / len(qn | sn)
+        spec = len(qs & _bigrams(s.spec)) / len(qs) if qs and s.spec else 0.0
+        score = 0.7 * name + 0.3 * spec + (0.1 if unit and unit == s.unit else 0)
         scored.append((score, s))
     return sorted(scored, key=lambda x: -x[0])[:k]
 
@@ -269,19 +292,20 @@ def memory() -> dict:
     return {h["key"]: h["code"] for h in _history() if h.get("code")}
 
 
-def trends(vendor: str | None = None) -> list[dict]:
-    """공종별(업체 지정 시 그 업체만) 업체/기준 비율 평균. 과거 견적 경향."""
+def trends(vendor: str | None = None, exclude: str | None = None) -> list[dict]:
+    """공종별(업체 지정 시 그 업체만) 업체/기준 비율 평균. 과거 견적 경향. exclude: 뺄 검토 id(방금 한 검토 자신)."""
     acc: dict[tuple, list[float]] = {}
     for h in _history():
-        if h.get("ratio") is None or (vendor and h["vendor"] != vendor):
+        if h.get("ratio") is None or (vendor and h["vendor"] != vendor) or (exclude and h.get("review") == exclude):
             continue
         acc.setdefault((h["vendor"], h["code"], h["std_name"]), []).append(h["ratio"])
     return [{"vendor": v, "code": c, "std_name": n, "count": len(rs), "avg_pct": round((sum(rs) / len(rs) - 1) * 100, 1)}
             for (v, c, n), rs in sorted(acc.items())]
 
 
-def review(path: Path, vendor: str, tol: float = 0.10, llm=None, year: int | None = None, title: str | None = None) -> dict:
-    stds, info = load_standards(year)
+def review(path: Path, vendor: str, tol: float = 0.10, llm=None, year: int | None = None, title: str | None = None,
+           diesel: float | None = None) -> dict:
+    stds, info = load_standards(year, diesel=diesel)
     if not stds:
         raise ValueError("품셈 기준 자료(pumsem_<연도>.csv)가 없습니다. 자료실에 품셈·노임·자재 단가표를 올려 주세요.")
     items = review_items(read_quote(path), stds, tol, llm, memory())
@@ -303,10 +327,8 @@ def review(path: Path, vendor: str, tol: float = 0.10, llm=None, year: int | Non
             "verdicts": {v: sum(r["verdict"] == v for r in items) for v in ("적정", "과다", "과소", "물량 확인 필요", "매칭 실패")},
         },
     }
-    d = estimates_dir()
-    d.mkdir(parents=True, exist_ok=True)
-    (d / f"{res['id']}.json").write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
-    with (d / "history.jsonl").open("a", encoding="utf-8") as f:
+    save_review(res)
+    with (estimates_dir() / "history.jsonl").open("a", encoding="utf-8") as f:
         for r in items:
             f.write(json.dumps({
                 "date": res["date"], "vendor": vendor, "review": res["id"], "key": _norm(r["name"] + (r.get("spec") or "")),
@@ -314,6 +336,14 @@ def review(path: Path, vendor: str, tol: float = 0.10, llm=None, year: int | Non
                 "ratio": round(r["amount"] / r["std_amount"], 4) if r.get("std_amount") else None,
             }, ensure_ascii=False) + "\n")
     return res
+
+
+def save_review(res: dict) -> None:
+    d = estimates_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    tmp = d / f"{res['id']}.tmp"
+    tmp.write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(d / f"{res['id']}.json")
 
 
 def load_review(rid: str) -> dict | None:
@@ -338,7 +368,8 @@ def report_markdown(res: dict) -> str:
         "## 1. 검토 개요",
         f"- 업체: {res['vendor']}",
         f"- 견적 금액: {won(s['amount'])}원 ({s['count']}개 항목)",
-        f"- 검토 기준: {std['year']}년 표준품셈, 노임 {std['wage_source']}, 자재 {std['material_source']}, 공구손료 노무비의 {std['tool_rate'] * 100:g}%",
+        f"- 검토 기준: {std['year']}년 표준품셈, 노임 {std['wage_source']}, 자재 {std['material_source']}, 공구손료 노무비의 {std['tool_rate'] * 100:g}%"
+        + (f", 경유 {std['diesel']:,.0f}원/ℓ({std.get('diesel_source', '')})" if std.get("diesel") else ""),
         f"- 적정 판단 범위: 품셈 기준 대비 ±{tol * 100:g}%",
         "## 2. 검토 결과",
         "| 항목 | 규격 | 수량 | 업체 금액 | 품셈 기준 | 차이 | 판정 |",
@@ -358,7 +389,14 @@ def report_markdown(res: dict) -> str:
         for r in lump:
             note = f"품셈 단가로 약 {r['implied_qty']:g}{r['std_unit']} 분량" if r.get("implied_qty") else ""
             lines.append(f"| {r['name']} | {won(r['split']['material'])} | {won(r['split']['labor'])} | {won(r['split']['expense'])} | {note} |")
-    lines.append(f"## {4 if lump else 3}. 종합 의견")
+    no = 4 if lump else 3
+    agent = res.get("agent") or {}
+    if agent.get("analysis"):
+        lines += [f"## {no}. 항목별 원인 분석 (AI 보조 분석, 담당자 검토 필요)", *agent["analysis"]]
+        if agent.get("questions"):
+            lines += ["", "업체 확인 요청 사항", *(f"- {q}" for q in agent["questions"])]
+        no += 1
+    lines.append(f"## {no}. 종합 의견")
     if s["std_amount"]:
         lines.append(f"- 비교 가능한 항목 합계 {won(s['compared_amount'])}원은 품셈 기준 {won(s['std_amount'])}원 대비 {s['pct']:+.1f}%임.")
     if over:
