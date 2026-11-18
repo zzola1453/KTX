@@ -24,17 +24,17 @@
       <form class="card est-form" id="estForm">
         <label class="field">견적서 파일 (.xlsx, .csv)<input type="file" name="file" accept=".xlsx,.csv" required></label>
         <div class="field-row">
-          <label class="field">업체명<input name="vendor" maxlength="100" placeholder="(주)○○건설" required></label>
-          <label class="field">적정 범위 (±%)<input name="tolerance" type="number" min="0" max="100" step="1" value="10" required></label>
+          <label class="field">업체명<input name="vendor" maxlength="100" placeholder="(주)○○건설" required><span class="hint">같은 업체의 과거 견적과 비교할 때 씁니다.</span></label>
+          <label class="field">적정 범위 (±%)<input name="tolerance" type="number" min="0" max="100" step="1" value="10" required><span class="hint">기본 10%. 품셈 기준 금액의 ±10% 안이면 적정, 넘으면 과다·과소입니다.</span></label>
         </div>
         <div class="field-row">
-          <label class="field">건명 (선택)<input name="title" maxlength="200" placeholder="예: ○○역 구내 궤도 보수공사"></label>
-          <label class="field">경유 단가 (원/ℓ)<input name="diesel" id="diesel" type="number" min="1" max="10000" step="1" placeholder="예: 오피넷 주간 평균"></label>
+          <label class="field">건명 (선택)<input name="title" maxlength="200" placeholder="예: ○○역 구내 궤도 보수공사"><span class="hint">보고서 제목에 들어갑니다. 비우면 파일 이름을 씁니다.</span></label>
+          <label class="field">경유 단가 (원/ℓ)<input name="diesel" id="diesel" type="number" min="1" max="10000" step="1" placeholder="예: 오피넷 주간 평균"><span class="hint">매주 바뀌어 검토 때 입력합니다. 장비 연료비에만 쓰고, 비우면 연료비가 드는 공종은 '경유 단가 없음'으로 표시합니다.</span></label>
         </div>
-        <p class="muted small">경유 단가는 매주 바뀌어 단가표에 넣지 않습니다. 장비 연료비 계산에만 쓰고, 비워 두면 연료비가 들어가는 공종은 '경유 단가 없음'으로 표시합니다.</p>
         <label class="check-row"><input type="checkbox" id="autoAll" checked> 원인 분석과 실정보고서 초안까지 한 번에 만들기</label>
+        <p class="hint check-hint">끄면 판정표까지만 만들고, 원인 분석·보고서는 결과 화면의 버튼으로 따로 실행합니다.</p>
         <button type="submit" class="btn" id="estBtn">검토하기</button>
-        <p class="muted small">예시 견적서: <a href="/files/synthetic/quotes/Q01_한빛궤도_궤도보수.xlsx" download>Q01 궤도 보수</a> · <a href="/files/synthetic/quotes/Q02_대성전기_전차선.xlsx" download>Q02 전차선</a> (가상)</p>
+        <p class="muted small">예시 견적서 (가상): <a href="/files/synthetic/quotes/Q01_한빛궤도_궤도보수.xlsx" download>Q01 궤도 보수</a> · <a href="/files/synthetic/quotes/Q02_대성전기_전차선.xlsx" download>Q02 전차선</a> · <a href="/files/synthetic/quotes/Q03_새솔레일_궤도유지보수.xlsx" download>Q03 궤도 유지보수 (실제 품셈 공종)</a></p>
       </form>
       <section id="estResult"></section>
     </div>
