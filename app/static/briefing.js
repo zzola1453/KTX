@@ -189,7 +189,7 @@ async function renderMedia(id, media) {
     const cards = Array.from({ length: media.cards || 0 }, (_, i) => `<img src="/briefing/${id}/card/${i}" alt="슬라이드 ${i + 1}" loading="lazy">`).join("");
     box.innerHTML = `<video controls preload="metadata" src="/briefing/${id}/mp4"></video>
       <audio controls preload="none" src="/briefing/${id}/wav"></audio>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">${docx}<a class="btn ghost" href="/briefing/${id}/mp4" download>영상 (mp4)</a><a class="btn ghost" href="/briefing/${id}/wav" download>음성 (wav)</a></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">${docx}<a class="btn ghost" href="/briefing/${id}/mp4" download>영상 (mp4)</a><a class="btn ghost" href="/briefing/${id}/wav" download>음성 (wav)</a>${media.srt ? `<a class="btn ghost" href="/briefing/${id}/srt" download>자막 (srt)</a>` : ""}</div>
       <div class="bf-cards">${cards}</div>`;
     return;
   }

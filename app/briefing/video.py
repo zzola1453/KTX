@@ -1,9 +1,11 @@
 """주의작업 슬라이드 영상: 카드 이미지(Pillow) + 카드별 음성(TTS) → ffmpeg(imageio-ffmpeg 번들)로 mp4.
 
-영상 생성 AI 없이 만든다(사내망·8~16GB GPU). 자막은 카드 글자로 넣어 소리 없이 틀어도 내용이 보인다.
+영상 생성 AI 없이 만든다(사내망·8~16GB GPU). 카드 글자에 더해, 아래 띠에 지금 읽는 문장을 자막으로 박는다
+(문장 조각마다 음성을 따로 만들어 길이를 재므로 자막과 소리가 맞는다). 소리 없이 틀어도 내용이 보인다.
 """
 
 import logging
+import re
 import subprocess
 from pathlib import Path
 
@@ -48,13 +50,47 @@ def wrap(draw, text: str, font, width: int) -> list[str]:
 
 
 IMG_SIZE = 460  # 삽화 한 변 (오른쪽에 둔다)
+CAP_H = 124  # 자막 띠 높이 (2줄)
+CAP_SIZE = 34
+CAP_LINES = 2
+
+
+def caption_chunks(text: str) -> list[str]:
+    """낭독 대본을 자막 단위로 나눈다: 문장마다, 문장이 자막 띠 2줄을 넘으면 쉼표·띄어쓰기에서 더 나눈다.
+    조각마다 따로 음성을 만들어 자막과 소리가 정확히 맞는다."""
+    from PIL import Image, ImageDraw
+
+    d = ImageDraw.Draw(Image.new("RGB", (1, 1)))
+    f = _font(CAP_SIZE, True)
+    fits = lambda s: len(wrap(d, s, f, W - 96)) <= CAP_LINES  # noqa: E731
+    out: list[str] = []
+    for sent in re.split(r"(?<=[.!?])\s+|\n+", text):
+        sent = sent.strip()
+        if not sent:
+            continue
+        if fits(sent):
+            out.append(sent)
+            continue
+        cur = ""
+        for piece in re.split(r"(?<=,)\s+|\s+", sent):  # 쉼표 뒤를 먼저, 안 되면 어절 단위로 채운다
+            cand = f"{cur} {piece}".strip()
+            if cur and not fits(cand):
+                out.append(cur)
+                cur = piece
+            else:
+                cur = cand
+        if cur:
+            out.append(cur)
+    return out
 
 
 def card(path: Path, tag: str, title: str, body: list[str], footer: str = MOTTO, warn: bool = False,
-         image: Path | None = None) -> Path:
-    """tag: 왼쪽 위 작은 표시(예: '체크포인트 1 · 공통-5'), title: 큰 글자, body: 글머리 줄들, image: 오른쪽 삽화(app/briefing/illust)."""
+         image: Path | None = None, caption: str | None = None) -> Path:
+    """tag: 왼쪽 위 작은 표시(예: '체크포인트 1 · 공통-5'), title: 큰 글자, body: 글머리 줄들, image: 오른쪽 삽화(app/briefing/illust).
+    caption이 있으면 아래 띠에 표어 대신 자막(지금 읽는 문장)을 넣는다."""
     from PIL import Image, ImageDraw
 
+    bottom = CAP_H if caption is not None else 64
     img = Image.new("RGB", (W, H), WARN_BG if warn else WHITE)
     d = ImageDraw.Draw(img)
     d.rectangle([0, 0, W, 96], fill=NAVY)
@@ -63,7 +99,8 @@ def card(path: Path, tag: str, title: str, body: list[str], footer: str = MOTTO,
     if image and Path(image).exists():
         pic = Image.open(image).convert("RGB")
         pic.thumbnail((IMG_SIZE, IMG_SIZE))
-        x0, y0 = W - 40 - pic.width, 96 + (H - 96 - 64 - pic.height) // 2
+        pic.thumbnail((IMG_SIZE, H - 96 - bottom - 24))
+        x0, y0 = W - 40 - pic.width, 96 + (H - 96 - bottom - pic.height) // 2
         img.paste(pic, (x0, y0))
         d.rectangle([x0 - 1, y0 - 1, x0 + pic.width, y0 + pic.height], outline="#D0D5DD", width=2)
         text_w = x0 - 48 - 32
@@ -75,15 +112,24 @@ def card(path: Path, tag: str, title: str, body: list[str], footer: str = MOTTO,
     f = _font(34)
     for item in body:
         lines = wrap(d, item, f, text_w - 44)
-        if y + 46 * len(lines) > H - 90:
+        if y + 46 * len(lines) > H - bottom - 26:
             break
         d.ellipse([52, y + 14, 66, y + 28], fill=NAVY)
         for line in lines:
             d.text((86, y), line, font=f, fill=INK)
             y += 46
         y += 10
-    d.rectangle([0, H - 64, W, H], fill=NAVY)
-    d.text((48, H - 50), footer, font=_font(28, True), fill=WHITE)
+    if caption is None:
+        d.rectangle([0, H - 64, W, H], fill=NAVY)
+        d.text((48, H - 50), footer, font=_font(28, True), fill=WHITE)
+    else:
+        d.rectangle([0, H - CAP_H, W, H], fill="#111827")
+        cf = _font(CAP_SIZE, True)
+        lines = wrap(d, caption, cf, W - 96)[:CAP_LINES]
+        y = H - CAP_H + (CAP_H - 46 * len(lines)) // 2
+        for line in lines:
+            d.text(((W - d.textlength(line, font=cf)) / 2, y), line, font=cf, fill="#FFE066")
+            y += 46
     img.save(path)
     return path
 
@@ -100,21 +146,28 @@ def _run(args: list[str]) -> None:
         raise RuntimeError(f"ffmpeg 실패: {r.stderr[-500:]}")
 
 
-def make_video(slides: list[tuple[Path, Path, float]], out: Path, pad: float = 0.8) -> Path:
-    """slides: (카드 png, 음성 wav, 음성 길이초). 카드마다 음성 길이+pad초 구간을 만들고 이어 붙인다."""
-    parts = []
-    for i, (png, wav, sec) in enumerate(slides):
-        seg = out.parent / f"_seg{i:02d}.mp4"
-        _run([
-            "-loop", "1", "-framerate", "2", "-i", str(png), "-i", str(wav),
-            "-af", f"apad=pad_dur={pad}", "-t", f"{sec + pad:.2f}",
-            "-c:v", "libx264", "-tune", "stillimage", "-pix_fmt", "yuv420p", "-r", "24",
-            "-c:a", "aac", "-b:a", "128k", "-ar", "44100", str(seg),
-        ])
-        parts.append(seg)
-    listing = out.parent / "_segments.txt"
-    listing.write_text("".join(f"file '{p.name}'\n" for p in parts), encoding="utf-8")
-    _run(["-f", "concat", "-safe", "0", "-i", str(listing), "-c", "copy", "-movflags", "+faststart", str(out)])
-    for p in [*parts, listing]:
-        p.unlink(missing_ok=True)
+def make_video(frames: list[tuple[Path, float]], audio: Path, out: Path) -> Path:
+    """frames: (카드 png, 보여 줄 초) 순서대로, audio: 전체 음성. 그림 목록과 음성을 한 번에 인코딩한다
+    (구간 mp4를 이어 붙이면 AAC 경계마다 틈이 생겨 자막 조각이 많을수록 소리가 튄다)."""
+    listing = out.parent / "_frames.txt"
+    lines = [f"file '{png.name}'\nduration {sec:.3f}\n" for png, sec in frames]
+    lines.append(f"file '{frames[-1][0].name}'\n")  # concat 형식: 마지막 그림의 duration이 먹으려면 한 번 더
+    listing.write_text("".join(lines), encoding="utf-8")
+    _run([
+        "-f", "concat", "-safe", "0", "-i", str(listing), "-i", str(audio),
+        "-vf", "fps=24,format=yuv420p", "-c:v", "libx264", "-tune", "stillimage",
+        "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-shortest", "-movflags", "+faststart", str(out),
+    ])
+    listing.unlink(missing_ok=True)
+    return out
+
+
+def _ts(sec: float) -> str:
+    ms = round(sec * 1000)
+    return f"{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
+
+
+def write_srt(cues: list[tuple[float, float, str]], out: Path) -> Path:
+    """(시작초, 끝초, 문장) → SRT. 유튜브·사내 플레이어에 따로 올릴 때 쓴다(영상에는 이미 글자로 박혀 있음)."""
+    out.write_text("".join(f"{i}\n{_ts(a)} --> {_ts(b)}\n{t}\n\n" for i, (a, b, t) in enumerate(cues, 1)), encoding="utf-8")
     return out

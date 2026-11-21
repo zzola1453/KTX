@@ -153,7 +153,8 @@ class _Melo:
                 self._start()
             req = {"text": text, "out": str(out), "speed": get_settings().tts_speed}
             try:
-                self.proc.stdin.write(json.dumps(req, ensure_ascii=False) + "\n")
+                # ASCII(\uXXXX)로 보낸다: Windows에서 작업 프로세스의 표준입력은 cp949로 읽혀 UTF-8 한국어가 깨진다
+                self.proc.stdin.write(json.dumps(req) + "\n")
                 self.proc.stdin.flush()
                 res = json.loads(self.proc.stdout.readline() or "{}")
             except (OSError, ValueError) as e:
@@ -213,16 +214,22 @@ def _match_format(path: Path, params) -> Path:
     return out
 
 
-def concat_wavs(parts: list[Path], out: Path, gap: float = 0.6) -> Path:
-    """같은 형식 wav들을 사이에 gap초 무음을 두고 이어 붙인다. 형식이 다른 조각(melo 실패 후 sapi로 만든 것)은 맞춰서."""
+def concat_wavs(parts: list[Path], out: Path, gap: float | list[float] = 0.6) -> Path:
+    """wav들을 이어 붙인다. 형식이 다른 조각(melo 실패 후 sapi로 만든 것)은 첫 조각 형식으로 맞춘다.
+
+    gap이 숫자면 조각 사이에만 그만큼 무음, 목록이면 조각마다 뒤에 붙일 무음(마지막 조각 뒤 포함 — 영상 끝 여백).
+    """
     with wave.open(str(parts[0])) as w:
         params = w.getparams()
-    silence = b"\x00" * int(params.framerate * gap) * params.sampwidth * params.nchannels
+    gaps = gap if isinstance(gap, list) else [gap] * (len(parts) - 1) + [0.0]
+    frame = params.sampwidth * params.nchannels
     with wave.open(str(out), "wb") as o:
         o.setparams(params)
-        for i, p in enumerate(parts):
-            with wave.open(str(p)) as w:
+        for p, g in zip(parts, gaps):
+            src = _match_format(p, params)
+            with wave.open(str(src)) as w:
                 o.writeframes(w.readframes(w.getnframes()))
-            if i < len(parts) - 1:
-                o.writeframes(silence)
+            if src != p:
+                src.unlink(missing_ok=True)
+            o.writeframes(b"\x00" * int(params.framerate * g) * frame)
     return out

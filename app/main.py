@@ -577,7 +577,7 @@ def briefing_status(bid: str) -> dict:
 
 
 @app.get("/briefing/{bid}/{ext}")
-def briefing_file(bid: str, ext: Literal["docx", "wav", "mp4"]) -> FileResponse:
+def briefing_file(bid: str, ext: Literal["docx", "wav", "mp4", "srt"]) -> FileResponse:
     from app.briefing import outputs
 
     if (p := outputs.file_path(bid, ext)) is None:

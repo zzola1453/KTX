@@ -231,3 +231,21 @@ def test_illust_choose_and_card_image(tmp_path, monkeypatch):
     assert img.getpixel((video.W - 40 - 10, video.H // 2))[:3] != (255, 255, 255)  # 오른쪽에 그림이 들어감
     illust.unchoose("공통-5")
     assert illust.image_for("공통-5") is None
+
+
+def test_captions_split_and_srt(tmp_path):
+    pytest.importorskip("PIL")
+    from PIL import Image
+
+    from app.briefing import video
+
+    chunks = video.caption_chunks("첫째, 사다리는 2인 1조로 씁니다. 최상단에 서지 마세요!\n" + "안전대 고리를 걸고, " * 20 + "작업합니다.")
+    assert chunks[:2] == ["첫째, 사다리는 2인 1조로 씁니다.", "최상단에 서지 마세요!"]
+    assert len(chunks) > 3 and all(c for c in chunks)  # 긴 문장은 자막 띠 2줄 안으로 나뉜다
+    assert "".join(chunks[2:]).replace(" ", "") == ("안전대 고리를 걸고, " * 20 + "작업합니다.").replace(" ", "")
+
+    png = video.card(tmp_path / "c.png", "체크포인트 1", "사다리", ["최상단 금지"], caption=chunks[0])
+    assert Image.open(png).getpixel((5, video.H - 5))[:3] == (0x11, 0x18, 0x27)  # 자막 띠
+
+    srt = video.write_srt([(0.0, 1.5, "가"), (1.8, 62.25, "나")], tmp_path / "a.srt").read_text(encoding="utf-8")
+    assert srt == "1\n00:00:00,000 --> 00:00:01,500\n가\n\n2\n00:00:01,800 --> 00:01:02,250\n나\n\n"

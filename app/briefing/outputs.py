@@ -18,7 +18,8 @@ from app.schemas import BriefingResult
 
 log = logging.getLogger(__name__)
 ID_RE = re.compile(r"[0-9a-f]{32}")
-FILES = {"docx": "브리핑.docx", "wav": "브리핑.wav", "mp4": "브리핑.mp4"}
+FILES = {"docx": "브리핑.docx", "wav": "브리핑.wav", "mp4": "브리핑.mp4", "srt": "브리핑.srt"}
+SENT_GAP, SLIDE_GAP = 0.3, 0.8  # 자막 조각 사이, 카드 사이 쉼(초)
 _lock = threading.Lock()  # result.json 쓰기
 
 
@@ -131,17 +132,28 @@ def make_media(r: BriefingResult) -> dict:
     from app.briefing import tts, video
 
     d = root() / r.id
+    subs = get_settings().briefing_subtitles
     slides = slides_for(r)
-    clips = []
+    frames, wavs, gaps, cues, t = [], [], [], [], 0.0
     for i, s in enumerate(slides):
-        png = video.card(d / f"card{i:02d}.png", s["tag"], s["title"], s["body"], warn=s.get("warn", False), image=s.get("image"))
-        wav = tts.synthesize(s["say"], d / f"_say{i:02d}.wav")
-        clips.append((png, wav, tts.wav_seconds(wav)))
-    tts.concat_wavs([w for _, w, _ in clips], d / FILES["wav"])
-    video.make_video(clips, d / FILES["mp4"])
-    for _, w, _ in clips:
-        w.unlink(missing_ok=True)
-    return {"wav": True, "mp4": True, "cards": len(clips)}
+        style = {"warn": s.get("warn", False), "image": s.get("image")}
+        base = video.card(d / f"card{i:02d}.png", s["tag"], s["title"], s["body"], **style)  # 화면 미리보기용(자막 없음)
+        chunks = (video.caption_chunks(s["say"]) if subs else [s["say"].strip()]) or [s["title"]]
+        for j, text in enumerate(chunks):
+            png = video.card(d / f"_f{i:02d}_{j:02d}.png", s["tag"], s["title"], s["body"], caption=text, **style) if subs else base
+            wav = tts.synthesize(text, d / f"_say{i:02d}_{j:02d}.wav")
+            sec, gap = tts.wav_seconds(wav), SENT_GAP if j < len(chunks) - 1 else SLIDE_GAP
+            frames.append((png, sec + gap))
+            wavs.append(wav)
+            gaps.append(gap)
+            cues.append((t, t + sec, text))
+            t += sec + gap
+    tts.concat_wavs(wavs, d / FILES["wav"], gaps)
+    video.make_video(frames, d / FILES["wav"], d / FILES["mp4"])
+    video.write_srt(cues, d / FILES["srt"])
+    for p in [*wavs, *(png for png, _ in frames if png.name.startswith("_f"))]:
+        p.unlink(missing_ok=True)
+    return {"wav": True, "mp4": True, "srt": True, "cards": len(slides)}
 
 
 def _media_job(bid: str) -> None:

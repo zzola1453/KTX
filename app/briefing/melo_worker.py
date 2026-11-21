@@ -13,6 +13,7 @@ import sys
 def main() -> None:
     os.environ.setdefault("HF_HUB_OFFLINE", "1")  # 모델은 설치 때 받아 둔다. 내부망에서 받으러 나가지 않게
     device = sys.argv[1] if len(sys.argv) > 1 else "auto"
+    sys.stdin.reconfigure(encoding="utf-8")  # Windows 기본(cp949)으로 읽으면 한국어가 깨진다. 서버는 ASCII로도 보낸다
     out = sys.stdout
     sys.stdout = sys.stderr  # 라이브러리가 찍는 진행 표시가 프로토콜 줄과 섞이지 않게
 
