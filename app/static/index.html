@@ -92,6 +92,21 @@
       </div>
     </div>
   </main>
+
+  <!-- 출처 원문 보기: 채팅 옆에 띄운다 (좁은 화면은 전체 화면) -->
+  <aside class="doc-panel" id="docPanel" aria-label="원문 보기" hidden>
+    <div class="doc-resizer" id="docResizer" role="separator" aria-orientation="vertical" aria-label="패널 너비 조절" title="끌어서 너비 조절"></div>
+    <header class="doc-panel-head">
+      <span class="doc-panel-title" id="docPanelTitle"></span>
+      <a class="icon-btn" id="docPanelTab" target="_blank" rel="noopener" aria-label="새 탭에서 열기" title="새 탭에서 열기">
+        <svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>
+      </a>
+      <button type="button" class="icon-btn" id="docPanelClose" aria-label="원문 닫기" title="닫기 (Esc)">
+        <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </header>
+    <div class="doc-panel-body" id="docPanelBody"></div>
+  </aside>
 </div>
 
 <dialog class="modal" id="confirmModal" aria-labelledby="confirmTitle">

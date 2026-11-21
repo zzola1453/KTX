@@ -6,6 +6,8 @@
   <title>자료실 · 코레일챗</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23005bac'/%3E%3Ctext x='16' y='21' font-family='sans-serif' font-size='14' font-weight='700' fill='white' text-anchor='middle'%3Eko%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/style.css">
+  <!-- 채팅 옆 원문 패널(iframe)에서 열면 본문만 보인다 -->
+  <script>if (new URLSearchParams(location.search).has("embed")) document.documentElement.classList.add("embed");</script>
   <style>
     /* 표(CSV): 글자 단위로 쪼개 세로로 길어지지 않게(코드 'TF 20 2', '중 고 장'). 넓은 표는 가로로 스크롤 */
     .doc:has(.csv) { max-width: none; }

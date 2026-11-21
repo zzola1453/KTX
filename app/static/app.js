@@ -45,7 +45,7 @@ function sourceCard(s) {
       <span class="title">${esc(title)}</span>
       ${s.org && s.org !== "공통" ? `<span class="badge">${esc(s.org)}</span>` : ""}
       ${s.updated ? `<span class="badge new" title="최근 재색인에서 내용이 바뀐 섹션">개정 ${esc(s.updated)}</span>` : ""}
-      <a href="${esc(href)}" target="_blank" rel="noopener">${label} ↗</a>
+      <a class="src-open" href="${esc(href)}" target="_blank" rel="noopener" data-title="${esc(`${s.source_file.split("/").pop()} · ${title}`)}">${label} ↗</a>
     </div>
     ${s.section_path ? `<div class="source-path">${esc(s.section_path)}</div>` : ""}
     <div class="source-snippet">${esc(s.snippet)}</div>
@@ -59,7 +59,7 @@ function caseCard(c) {
     <div class="source-top">
       <span class="title">${meta || esc(c.id)}</span>
       ${c.error_code ? `<span class="badge">${esc(c.error_code)}</span>` : ""}
-      ${c.url ? `<a href="${esc(c.url)}" target="_blank" rel="noopener">보기 ↗</a>` : ""}
+      ${c.url ? `<a class="src-open" href="${esc(c.url)}" target="_blank" rel="noopener" data-title="${esc(meta || c.id)}">보기 ↗</a>` : ""}
     </div>
     <div class="case-summary">${esc(c.summary)}</div>
     ${c.result || c.downtime_min != null ? `<div class="source-path">${c.result ? `결과: ${esc(c.result)}` : ""}${c.downtime_min != null ? ` · 지연 ${c.downtime_min}분` : ""}</div>` : ""}
@@ -724,9 +724,69 @@ function requestReport(el, m) {
   send(q.slice(0, 2000));
 }
 
+// ── 출처 원문 보기 패널 ──────────────────────────────
+// 출처 링크를 새 탭 대신 채팅 옆 패널(iframe)로 연다. Ctrl/가운데 클릭은 원래대로 새 탭.
+// 자료실 링크(/library?f=…)는 embed=1을 붙여 머리글·자료 목록 없이 본문만 보여준다.
+const docPanel = $("#docPanel");
+const DOC_W_KEY = "ko-chat:docw";
+
+function openDoc(href, title) {
+  const url = new URL(href, location.origin);
+  if (url.pathname === "/library") url.searchParams.set("embed", "1");
+  $("#docPanelTitle").textContent = title || decodeURIComponent(url.pathname.split("/").pop());
+  $("#docPanelTitle").title = $("#docPanelTitle").textContent;
+  $("#docPanelTab").href = href;
+  // 같은 PDF의 다른 쪽(#page만 다름)은 src만 바꾸면 이동하지 않아 iframe을 새로 만든다
+  $("#docPanelBody").innerHTML = `<iframe src="${esc(url.pathname + url.search + url.hash)}" title="원문"></iframe>`;
+  try { const w = +localStorage.getItem(DOC_W_KEY); if (w) docPanel.style.width = `${w}px`; } catch { /* 무시 */ }
+  docPanel.hidden = false;
+  $("#app").classList.add("doc-open");
+}
+
+function closeDoc() {
+  docPanel.hidden = true;
+  $("#app").classList.remove("doc-open");
+  $("#docPanelBody").innerHTML = "";
+}
+
+$("#docPanelClose").addEventListener("click", closeDoc);
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !docPanel.hidden && !document.querySelector("dialog[open]")) closeDoc();
+});
+
+// 왼쪽 가장자리를 끌어 너비 조절. 끄는 동안 iframe이 마우스를 가로채지 않게 막는다.
+$("#docResizer").addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  const bar = e.currentTarget;
+  bar.setPointerCapture(e.pointerId);
+  docPanel.classList.add("resizing");
+  const right = docPanel.getBoundingClientRect().right;
+  const move = (ev) => {
+    // 사이드바(260px) + 채팅 최소 340px은 남긴다. 중간 폭은 CSS max-width가 다시 막는다
+    const w = Math.round(Math.max(Math.min(right - ev.clientX, innerWidth - 600), 320));
+    docPanel.style.width = `${w}px`;
+  };
+  const up = () => {
+    docPanel.classList.remove("resizing");
+    bar.removeEventListener("pointermove", move);
+    try { localStorage.setItem(DOC_W_KEY, String(parseInt(docPanel.style.width, 10) || "")); } catch { /* 무시 */ }
+  };
+  bar.addEventListener("pointermove", move);
+  bar.addEventListener("pointerup", up, { once: true });
+  bar.addEventListener("pointercancel", up, { once: true });
+});
+
 thread.addEventListener("click", (e) => {
   const sug = e.target.closest(".suggestions button");
   if (sug) { send(sug.dataset.q); return; }
+
+  const src = e.target.closest("a.src-open");
+  if (src) {
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
+    e.preventDefault();
+    openDoc(src.getAttribute("href"), src.dataset.title);
+    return;
+  }
 
   const cite = e.target.closest(".cite");
   if (cite) {
