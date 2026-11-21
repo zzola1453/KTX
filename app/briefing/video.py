@@ -85,9 +85,9 @@ def caption_chunks(text: str) -> list[str]:
 
 
 def card(path: Path, tag: str, title: str, body: list[str], footer: str = MOTTO, warn: bool = False,
-         image: Path | None = None, caption: str | None = None) -> Path:
+         image: Path | None = None, caption: str | None = None, small: bool = False) -> Path:
     """tag: 왼쪽 위 작은 표시(예: '체크포인트 1 · 공통-5'), title: 큰 글자, body: 글머리 줄들, image: 오른쪽 삽화(app/briefing/illust).
-    caption이 있으면 아래 띠에 표어 대신 자막(지금 읽는 문장)을 넣는다."""
+    caption이 있으면 아래 띠에 표어 대신 자막(지금 읽는 문장)을 넣는다. small: 본문이 긴 카드(계획서 작업순서)는 글자를 줄인다."""
     from PIL import Image, ImageDraw
 
     bottom = CAP_H if caption is not None else 64
@@ -109,16 +109,18 @@ def card(path: Path, tag: str, title: str, body: list[str], footer: str = MOTTO,
         d.text((48, y), line, font=_font(52, True), fill=ACCENT if warn else INK)
         y += 68
     y += 16
-    f = _font(34)
+    size = 27 if small else 34
+    f, lh = _font(size), round(size * 1.35)
     for item in body:
         lines = wrap(d, item, f, text_w - 44)
-        if y + 46 * len(lines) > H - bottom - 26:
+        if y + lh * len(lines) > H - bottom - 26:
             break
-        d.ellipse([52, y + 14, 66, y + 28], fill=NAVY)
+        dot = (lh - 14) // 2
+        d.ellipse([52, y + dot, 66, y + dot + 14], fill=NAVY)
         for line in lines:
             d.text((86, y), line, font=f, fill=INK)
-            y += 46
-        y += 10
+            y += lh
+        y += 8 if small else 10
     if caption is None:
         d.rectangle([0, H - 64, W, H], fill=NAVY)
         d.text((48, H - 50), footer, font=_font(28, True), fill=WHITE)

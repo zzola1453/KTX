@@ -143,8 +143,16 @@ function renderResult(r) {
   const reviewHtml = (checks.length ? `<h3>위험성평가표 대조 결과</h3><ul>${checks.join("")}</ul>` : "")
     + (opinions.length ? `<h3>AI 참고 의견 <span class="bf-ref">참고</span></h3><p class="hint">AI가 계획서를 읽고 낸 의견으로, 근거 자료에 묶여 있지 않습니다. 관리감독자가 확인한 뒤 반영하세요.</p><ul>${opinions.join("")}</ul>` : "")
     || "<ul><li>특이사항 없음</li></ul>";
-  const chems = r.codes.flatMap((c) => c.chemicals.map((x) => `<li><b>${esc(c.code)}</b> ${esc(x)}</li>`));
+  const chems = r.codes.flatMap((c) => c.chemicals.filter((x) => !x.includes("매뉴얼")).map((x) => `<li><b>${esc(c.code)}</b> ${esc(x)}</li>`));
+  // 오늘의 주의작업: 위험정보에 안전작업허가증 필요·재해 기록이 있는 코드 (영상의 경고 카드와 같은 기준)
+  const caution = r.codes.filter((c) => c.permit || c.accidents).map((c) =>
+    `<li><b>${esc(c.code)} ${esc(c.name)}</b> ${[c.permit ? "안전작업허가증 필요" : "", c.accidents || ""].filter(Boolean).map(esc).join(" · ")}</li>`);
   $("#result").innerHTML = `
+    ${caution.length ? `<section class="card bf-section">
+      <h2>오늘의 주의작업</h2>
+      <p class="hint">안전보건상 위험정보에 안전작업허가증이 필요하거나 재해 기록이 있는 작업입니다.</p>
+      <ul class="bf-review">${caution.join("")}</ul>
+    </section>` : ""}
     <section class="card bf-section">
       <h2>③ 핵심 체크포인트</h2>
       <div>${r.checkpoints.map((c, i) => `<div class="bf-cp"><span class="n">${i + 1}</span><div><strong>${esc(c.title)}</strong> <span class="bf-code">${esc(c.code)}</span><p>${esc(c.detail)}</p></div></div>`).join("")}</div>
@@ -165,14 +173,14 @@ function renderResult(r) {
     </section>
     <section class="card bf-section bf-script">
       <h2>낭독 대본</h2>
-      ${r.script_parts.map((p) => `<p>${esc(p)}</p>`).join("")}
+      ${[r.script_parts[0], r.script_intro, ...r.script_parts.slice(1)].filter(Boolean).map((p) => `<p>${esc(p)}</p>`).join("")}
     </section>
     <section class="card bf-section">
       <h2>위험성평가 세부 (계획서 코드 펼침)</h2>
       ${r.codes.map((c) => `<details class="bf-detail"><summary>${esc(c.code)} ${esc(c.name)}${c.suggested ? ' <span class="bf-code sug">추가 권고</span>' : ""}</summary>
         <div class="table-wrap"><table class="bf-table"><thead><tr><th>유해·위험요인</th><th>재해형태</th><th>안전보건조치</th></tr></thead><tbody>
         ${c.items.map((i) => `<tr><td>${esc(i.hazard)}</td><td>${esc(i.accident)}</td><td>${i.measures.map(esc).join("<br>")}</td></tr>`).join("")}
-        </tbody></table></div>${c.rules.length ? `<p class="hint">관련 작업수칙: ${c.rules.map(esc).join(", ")}</p>` : ""}</details>`).join("")}
+        </tbody></table></div>${(c.steps || []).length ? `<p class="hint">표준 공정순서(위험정보): ${c.steps.map(esc).join(" → ")}</p>` : ""}${c.rules.length ? `<p class="hint">관련 작업수칙: ${c.rules.map(esc).join(", ")}</p>` : ""}</details>`).join("")}
     </section>`;
   renderMedia(r.id, r.media);
   $("#result").scrollIntoView({ behavior: "smooth", block: "start" });

@@ -16,6 +16,7 @@ from datetime import datetime
 from pathlib import Path
 
 from app.briefing import illust
+from app.briefing.review import GENERIC_PREFIX, WORK_COMMON, intro_fallback
 from app.config import get_settings
 from app.generation.prompts import now_label
 from app.generation.report import fill_template, template_for
@@ -67,6 +68,12 @@ def briefing_markdown(r: BriefingResult) -> str:
         out.append(f"- 작업량: {p.amount}")
     if p.workers:
         out.append(f"- 작업인원: {p.workers}")
+    if p.steps:
+        out.append("- 작업순서: " + " → ".join(p.steps))
+    if caution := caution_codes(r):
+        out.append("### 오늘의 주의작업 (안전보건상 위험정보)")
+        out += [f"- {c.code} {c.name}: {' · '.join([*(['안전작업허가증 필요'] if c.permit else []), *([c.accidents] if c.accidents else [])])}"
+                for c in caution]
     out.append("## 2. 핵심 체크포인트")
     out += [f"{n}. **{c.title}** — {c.detail} ({c.code})" for n, c in enumerate(r.checkpoints, 1)]
     out.append("## 3. 필수 보호구 · 공구")
@@ -96,6 +103,8 @@ def briefing_markdown(r: BriefingResult) -> str:
         rows = ["유해·위험요인 | 재해형태 | 안전보건조치"]
         rows += [f"{i['hazard']} | {i['accident']} | {'; '.join(i['measures'])}" for i in c.items]
         out += rows if len(rows) > 1 else ["- (항목 없음)"]
+        if c.steps:
+            out.append(f"- 표준 공정순서(위험정보): {' → '.join(c.steps)}")
         out.append("")
     chems = [(c.code, x) for c in r.codes for x in c.chemicals]
     if chems:
@@ -121,13 +130,66 @@ def save_docx(r: BriefingResult) -> Path:
     return out
 
 
+ACCIDENT_RANK = ("중대산업재해", "산업재해", "아차사고")
+
+
+def display_steps(steps: list[str]) -> list[str]:
+    """계획서 작업순서를 카드용으로: OCR이 '□ 작업순서 -바닥보수: 재료준비→…'처럼 칸 이름·글머리를 붙여 오고,
+    작업방법 칸까지 이어 붙이는 일이 있어 '작업방법'이 나오면 거기서 끊는다."""
+    out = []
+    for s in steps:
+        s = re.sub(r"^[□■○●\-·•\s]*(?:작업\s*순서)?[\s:\-·]*", "", s.strip())
+        if re.match(r"작업\s*방법", s):
+            break
+        s = re.sub(r"\s*(?:→|->)\s*", " → ", s)
+        if s:
+            out.append(s)
+    return out
+
+
+def caution_codes(r: BriefingResult) -> list:
+    """오늘의 주의작업: 위험정보에 안전작업허가증 필요 또는 재해 기록이 있는 코드. 허가 작업 → 중대재해 → 산업재해 → 아차 순."""
+    def rank(c):
+        hit = next((i for i, w in enumerate(ACCIDENT_RANK) if w in c.accidents), len(ACCIDENT_RANK))
+        return (not c.permit, hit)
+
+    return sorted([c for c in r.codes if c.permit or c.accidents], key=rank)[:5]
+
+
+def chemicals_and_rules(r: BriefingResult) -> tuple[list[str], list[str]]:
+    """오늘 작업 코드(건축·설비·고소·공구…)의 화학제품·작업수칙. 이동·관용차·사무 코드의 수칙은 매일 같아서 뺀다."""
+    work = [c for c in r.codes if not c.code.startswith(GENERIC_PREFIX) or c.code in WORK_COMMON] or r.codes
+    # 코드마다 같은 제품을 한 줄에 몰아 적어서(시멘트, 타일본드) 제품 단위로 나눠 중복을 뺀다. 괄호 속 쉼표('주제, 경화제')는 안 나눈다
+    chems = list(dict.fromkeys(x.strip() for c in work for line in c.chemicals if "매뉴얼" not in line
+                               for x in re.split(r",(?![^()]*\))", line) if x.strip()))
+    rules = list(dict.fromkeys(x for c in work for x in c.rules))
+    return chems, rules
+
+
 def slides_for(r: BriefingResult) -> list[dict]:
-    """영상 카드: 표지 → 보호구 → 체크포인트들 → 마무리. narration은 script_parts와 1:1 (보호구 카드만 고정 문장)."""
+    """영상 카드: 표지 → 오늘 작업 순서(계획서) → 주의작업 → 보호구 → 체크포인트들 → MSDS·작업수칙 → 전달사항·마무리.
+    표지·체크포인트·마무리 narration은 script_parts와 1:1, 작업 순서는 script_intro, 주의작업·보호구·MSDS는 자료에서 만든 고정 문장."""
     parts = r.script_parts or []
     opening, points, closing = (parts[0], parts[1:-1], parts[-1]) if len(parts) >= 2 else ("", [], "")
     p = r.plan
+    head = [*p.tasks[:4], *([f"관리감독자 {p.supervisor}"] if p.supervisor else [])]
     slides = [{"tag": f"아침 안전교육 · {p.date or ''}".strip(" ·"), "title": p.site or "오늘의 작업",
-               "body": p.tasks[:5], "say": opening}]
+               "body": head, "say": opening}]
+    if steps := display_steps(p.steps):
+        slides.append({"tag": "오늘 작업 순서 · 작업계획서", "title": "작업은 이렇게 진행합니다",
+                       "body": steps[:7], "say": r.script_intro or intro_fallback(steps), "small": True})
+    if caution := caution_codes(r):
+        body, say = [], ["오늘 작업 중 특히 주의할 작업입니다."]
+        for c in caution:
+            notes = [*(["안전작업허가증 필요"] if c.permit else []), *([c.accidents] if c.accidents else [])]
+            body.append(f"{c.code} {c.name} — {' · '.join(notes)}")
+            if c.permit:
+                say.append(f"{c.name}은 안전작업허가증이 필요한 작업입니다.")
+            if c.accidents:
+                say.append(f"{c.name}은 우리 사업소에서 {c.accidents}이 있었던 작업입니다.")
+        say.append("허가와 안전조치를 확인하기 전에는 작업을 시작하지 마십시오.")
+        slides.append({"tag": "오늘의 주의작업 · 안전보건상 위험정보", "title": "허가 작업·재해 기록 작업",
+                       "body": body, "say": " ".join(say), "warn": True})
     if r.ppe:
         slides.append({"tag": "필수 보호구", "title": "작업 전 보호구 착용 확인", "body": r.ppe,
                        "say": f"오늘 필수 보호구는 {', '.join(r.ppe)}입니다.", "warn": True})
@@ -139,7 +201,18 @@ def slides_for(r: BriefingResult) -> list[dict]:
         extra = [f"{i['hazard']} → {', '.join(i['measures'][:2])}" for i in items[:3]]
         slides.append({"tag": f"체크포인트 {n} · {c.code} {card.name if card else ''}".rstrip(), "title": c.title,
                        "body": [c.detail, *extra], "say": say, "image": illust.image_for(c.code)})
-    slides.append({"tag": "마무리", "title": "안전하지 않으면 작업하지 않는다", "body": ["보호구 착용 상호 확인", "이상 발견 시 즉시 작업 중지·보고"],
+    chems, rules = chemicals_and_rules(r)
+    if chems or rules:
+        say = []
+        if chems:
+            say.append(f"오늘 사용하는 화학제품은 {', '.join(chems[:3])}입니다. 사용 전 물질안전보건자료의 취급 방법과 보호구, 응급조치를 확인하십시오.")
+        if rules:
+            say.append(f"관련 작업수칙은 {', '.join(rules[:3])}입니다.")
+        slides.append({"tag": "물질안전보건자료 · 작업수칙", "title": "화학제품과 작업수칙 확인",
+                       "body": [*([f"화학제품: {', '.join(chems[:6])}"] if chems else []), *(f"작업수칙: {x}" for x in rules[:4])],
+                       "say": " ".join(say)})
+    slides.append({"tag": "전달사항 · 마무리", "title": "안전하지 않으면 작업하지 않는다",
+                   "body": [*([f"전달사항: {p.notes}"] if p.notes else []), "보호구 착용 상호 확인", "이상 발견 시 즉시 작업 중지·보고"],
                    "say": closing or "안전하지 않으면 작업하지 않는다. 오늘도 안전하게 작업합시다.", "warn": True})
     return slides
 
@@ -153,7 +226,7 @@ def make_media(r: BriefingResult) -> dict:
     slides = slides_for(r)
     frames, wavs, gaps, cues, t = [], [], [], [], 0.0
     for i, s in enumerate(slides):
-        style = {"warn": s.get("warn", False), "image": s.get("image")}
+        style = {"warn": s.get("warn", False), "image": s.get("image"), "small": s.get("small", False)}
         base = video.card(d / f"card{i:02d}.png", s["tag"], s["title"], s["body"], **style)  # 화면 미리보기용(자막 없음)
         chunks = (video.caption_chunks(s["say"]) if subs else [s["say"].strip()]) or [s["title"]]
         for j, text in enumerate(chunks):

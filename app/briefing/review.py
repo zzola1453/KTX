@@ -18,6 +18,7 @@ log = logging.getLogger(__name__)
 
 MAX_CHECKPOINTS = 6
 MAX_SUGGEST = 3
+MAX_PER_CODE = 2
 GENERIC_PREFIX = ("공통-", "사무-")  # 이동·출퇴근·정리정돈·사무: 매일 붙는 코드라 체크포인트에서 뒤로
 # 공통 코드 중 실제 작업 위험(고소·용접·공구·야간·선로·폭염): 보호구·공구 추출에 넣는다
 WORK_COMMON = {f"공통-{n}" for n in range(5, 17)} - {"공통-8"}
@@ -60,6 +61,48 @@ def _section_lines(info: str, head: str) -> list[str]:
     return out
 
 
+def process_steps(info: str) -> list[str]:
+    """위험정보의 '공정(작업)순서' 흐름도 → 표준 작업순서. 표가 줄글로 풀려 순서·장비·수량 칸이 섞여 있어서,
+    '↓' 바로 앞뒤 줄을 단계로 보고 장비 줄(뒤에 수량 숫자가 오거나 장비 이름)과 '○' 항목은 뺀다.
+    한 단계가 두 줄로 끊긴 것('… 작성' / '및 … 협의', '… 보고 및' / '사용자 …')은 잇는다."""
+    raw = [s.strip() for s in info.splitlines() if s.strip()]
+    lines: list[str] = []
+    for s in raw:
+        if lines and lines[-1] != "↓" and s != "↓" and (s.startswith("및 ") or lines[-1].endswith((" 및", ","))):
+            lines[-1] = f"{lines[-1]} {s}"
+        else:
+            lines.append(s)
+    tools = set(tools_from(info))
+    is_num = lambda s: re.fullmatch(r"[\d.]+", s) is not None  # noqa: E731
+    out: list[str] = []
+    for i, s in enumerate(lines):
+        if s == "↓" or s.startswith(("○", "안전모,")) or is_num(s) or s in tools or s in out:  # '안전모, 안전화…'는 장비 칸
+            continue
+        near_arrow = (i > 0 and lines[i - 1] == "↓") or (i + 1 < len(lines) and lines[i + 1] == "↓")
+        qty_next = i + 1 < len(lines) and is_num(lines[i + 1])
+        if near_arrow and not qty_next and (" " in s or len(s) > 6):  # 공백 없는 짧은 말('사다리')은 장비 칸
+            out.append(s)
+    return out
+
+
+def chemical_lines(info: str) -> list[str]:
+    """'○ 기계･기구 및 설비의 사양서, 물질안전보건자료 등…' 아래 줄 중 화학제품만. 원본 칸에 장비 사양
+    ('디월트 충전햄머드릴(DCH333)'), '공구 매뉴얼', 칸 이름('물질안전보건자료')이 섞여 있어 뺀다."""
+    return [x for x in _section_lines(info, "물질안전보건자료")
+            if not TOOL_RE.search(x) and "매뉴얼" not in x and x.strip(" ,") != "물질안전보건자료"]
+
+
+def permit_needed(info: str) -> bool:
+    """'○ 안전작업허가증 필요작업 유무(유■, 무□)' → True."""
+    return re.search(r"안전작업허가증\s*필요작업\s*유무\s*\(\s*유\s*■", info) is not None
+
+
+def accident_record(info: str) -> str:
+    """'○ 재해사례, 재해통계…' 아래 건수 ('아차사고 2건, 산업재해 1건'). 원본에 건수만 있고 경위는 없다."""
+    lines = [x for x in _section_lines(info, "재해사례") if re.search(r"\d+\s*건", x)]
+    return ", ".join(re.sub(r"([가-힣])(\d)", r"\1 \2", x) for x in lines)
+
+
 TOOL_SKIP_RE = re.compile(r"확인|설치|후|작업|정리|청소|운반|배치|점검|사용|준비|측정기:|음주|컴퓨터|프린터|서류|^[가-힣]+-[가-힣]")  # 마지막: '공기구-드릴' 같은 코드명
 TOOL_MAX = 12
 
@@ -79,9 +122,10 @@ def code_card(card: RiskCard, suggested: bool = False) -> CodeCard:
     return CodeCard(
         code=card.code, name=card.name, content=card.content,
         items=[{"hazard": i.hazard, "accident": i.accident, "measures": i.measures} for i in card.items],
-        chemicals=_section_lines(card.hazard_info, "물질안전보건자료"),
+        chemicals=chemical_lines(card.hazard_info),
         rules=_section_lines(card.hazard_info, "작업표준"),
-        suggested=suggested,
+        steps=process_steps(card.hazard_info), permit=permit_needed(card.hazard_info),
+        accidents=accident_record(card.hazard_info), suggested=suggested,
     )
 
 
@@ -98,8 +142,10 @@ def _uniq(xs):
 REVIEW_PROMPT = """당신은 코레일 건축사업소의 안전관리 담당자입니다. 오늘 작업계획서와 위험성평가표(코드별 유해위험요인·안전조치)를 검토해 아침 안전교육 내용을 만듭니다.
 
 규칙:
-1. step_review: 작업명(내용)에 비해 작업순서·작업방법에 빠졌거나 순서가 맞지 않는 점을 짧게 적습니다(최대 4개). 문제가 없으면 빈 목록.
-2. safety_review: 작업 내용에 있는 위험(예: 밀폐공간, 전기, 사다리, 화학물질, 중량물)에 비해 계획서의 안전조치나 위험성평가 코드가 빠진 점을 적습니다(최대 4개).
+1. step_review: 계획서의 작업순서·작업방법을 위험성평가 자료의 '표준 공정순서'(계획서 코드와 '작업명과 관련된 코드'에 있는 것만)와 대조해, 빠졌거나 순서가 맞지 않는 단계를 짧게 적습니다(최대 4개).
+   각 의견 끝에 근거 코드를 괄호로 붙입니다 (예: "전원 차단 확인 단계가 없음 (설비-11 표준 공정순서)"). 표준 공정순서에 없는 일반론은 쓰지 않습니다. 문제가 없으면 빈 목록.
+2. safety_review: 작업 내용에 있는 위험(예: 밀폐공간, 전기, 사다리, 화학물질, 중량물)에 비해 계획서의 안전조치가 부족한 점을 적습니다(최대 4개).
+   계획서의 '위험성평가 코드'에 이미 있는 코드를 빠졌다고 쓰지 않습니다. 빠진 코드는 suggest_codes에만 넣습니다.
 3. suggest_codes: 작업 내용상 필요한데 계획서에 없는 위험성평가 코드. 반드시 '전체 코드 목록'에 있는 코드만, 최대 3개. 없으면 빈 목록.
 4. checkpoints: 구두 교육에서 놓치기 쉬운 핵심 주의사항 최대 6개. 오늘 작업에 직접 해당하는 코드(건축·설비·승강, 사다리·전동공구 등)를 먼저, 이동·출퇴근·사무 같은 공통 코드는 뒤로 둡니다.
    - title: 현장에서 바로 알아듣는 한 줄 (예: "사다리는 2인 1조, 최상단 작업 금지")
@@ -143,6 +189,12 @@ def cards_text(cards: list[CodeCard]) -> str:
     for c in cards:
         out.append(f"[{c.code}] {c.name} ({c.content})")
         out += [f"  - {i['hazard']}({i['accident']}): {'; '.join(i['measures'])}" for i in c.items]
+        if c.steps:
+            out.append(f"  표준 공정순서: {' → '.join(c.steps)}")
+        if c.permit:
+            out.append("  안전작업허가증 필요 작업")
+        if c.accidents:
+            out.append(f"  재해 기록: {c.accidents}")
     return "\n".join(out)
 
 
@@ -224,25 +276,38 @@ def fallback_checkpoints(cards: list[CodeCard]) -> list[Checkpoint]:
 
 
 # ── LLM 2: 낭독 대본 ──
-SCRIPT_PROMPT = """아침 안전교육에서 관리감독자가 그대로 읽을 대본을 씁니다.
-- opening: 인사와 오늘 작업 장소·작업 내용 소개 2~3문장
+SCRIPT_PROMPT = """아침 안전교육에서 관리감독자가 그대로 읽을 대본을 씁니다. 계획서 내용을 먼저 설명하고 안전교육으로 이어갑니다.
+- opening: 인사와 오늘 작업 일시·장소·작업 내용 소개 2~3문장
+- plan_intro: 계획서의 작업순서를 순서대로 짚으며 설명하고, 위험한 단계에서는 무엇을 조심할지 한마디씩 붙입니다(3~5문장).
+  계획서 작업순서에 없는 단계는 더하지 않습니다. 작업순서가 없으면 빈 문자열.
 - points: 체크포인트마다 한 단락(2~3문장)씩, 주어진 순서 그대로. 위험요인 → 지킬 행동 순서로, 말하듯 쉬운 문장
-- closing: 보호구 착용 확인과 마무리 1~2문장 ("안전하지 않으면 작업하지 않는다" 구호 포함)
-숫자·기호·괄호·영문 약어를 피하고 귀로 들어서 알 수 있게 씁니다. 체크포인트에 없는 내용은 더하지 않습니다. 한국어로만 씁니다.
+- closing: 전달사항이 있으면 먼저 전하고, 보호구 착용 확인과 마무리 1~2문장 ("안전하지 않으면 작업하지 않는다" 구호 포함)
+숫자·기호·괄호·영문 약어를 피하고 귀로 들어서 알 수 있게 씁니다. 주어진 내용에 없는 것은 더하지 않습니다. 한국어로만 씁니다.
 JSON으로만 답합니다."""
 
 SCRIPT_SCHEMA = {
     "type": "object",
-    "properties": {"opening": {"type": "string"}, "points": {"type": "array", "items": {"type": "string"}},
-                   "closing": {"type": "string"}},
-    "required": ["opening", "points", "closing"],
+    "properties": {"opening": {"type": "string"}, "plan_intro": {"type": "string"},
+                   "points": {"type": "array", "items": {"type": "string"}}, "closing": {"type": "string"}},
+    "required": ["opening", "plan_intro", "points", "closing"],
 }
 
 
-def script_segments(llm, plan: WorkPlan, checkpoints: list[Checkpoint], ppe: list[str]) -> list[str]:
-    """[인사, 체크포인트별 단락…, 마무리]. 영상 슬라이드와 1:1로 맞춘다. 개수가 안 맞으면 기본 문장으로 채운다."""
+def intro_fallback(steps: list[str]) -> str:
+    if not steps:
+        return ""
+    if len(steps) == 1:
+        return f"오늘 작업은 {steps[0]} 순서로 진행합니다."
+    mid = "".join(f" 다음으로 {x}," for x in steps[1:-1])
+    return f"오늘 작업은 먼저 {steps[0]},{mid} 마지막으로 {steps[-1]} 순서로 진행합니다. 단계마다 아래 주의사항을 지켜 주십시오."
+
+
+def script_segments(llm, plan: WorkPlan, checkpoints: list[Checkpoint], ppe: list[str]) -> tuple[list[str], str]:
+    """([인사, 체크포인트별 단락…, 마무리], 작업순서 설명). 영상 슬라이드와 맞춘다. 개수가 안 맞으면 기본 문장으로 채운다."""
     user = (
-        f"작업장소: {plan.site}\n작업: {', '.join(plan.tasks)}\n필수 보호구: {', '.join(ppe)}\n체크포인트:\n"
+        f"작업일시: {plan.date}\n작업장소: {plan.site}\n작업: {', '.join(plan.tasks)}\n"
+        + "작업순서:\n" + "".join(f"- {x}\n" for x in plan.steps)
+        + f"확인 및 전달사항: {plan.notes or '(없음)'}\n필수 보호구: {', '.join(ppe)}\n체크포인트:\n"
         + "\n".join(f"{n}. {c.title} — {c.detail}" for n, c in enumerate(checkpoints, 1))
     )
     data = _llm_json(llm, SCRIPT_PROMPT, user, SCRIPT_SCHEMA)
@@ -253,10 +318,62 @@ def script_segments(llm, plan: WorkPlan, checkpoints: list[Checkpoint], ppe: lis
         f"안녕하십니까. 오늘 작업은 {plan.site or '현장'}에서 {', '.join(plan.tasks[:3]) or '보수 작업'}입니다. "
         "작업 전에 꼭 지킬 안전수칙을 확인하겠습니다."
     )
+    intro = (str(data.get("plan_intro") or "").strip() or intro_fallback(plan.steps)) if plan.steps else ""
     closing = str(data.get("closing") or "").strip() or (
-        f"작업 전 {', '.join(ppe) or '안전보호구'} 착용을 서로 확인해 주십시오. 안전하지 않으면 작업하지 않는다. 오늘도 안전하게 작업합시다."
+        (f"전달사항입니다. {plan.notes}. " if plan.notes else "")
+        + f"작업 전 {', '.join(ppe) or '안전보호구'} 착용을 서로 확인해 주십시오. 안전하지 않으면 작업하지 않는다. 오늘도 안전하게 작업합시다."
     )
-    return [opening, *points, closing]
+    return [opening, *points, closing], intro
+
+
+# '코드가 누락'류만 본다 — '공통-5 작업에 전도방지대 설치가 없음'처럼 코드는 있고 조치가 빠졌다는 의견은 살린다
+MISSING_RE = re.compile(r"(?:코드|위험성\s*평가)[^.,]{0,25}(?:누락|빠[져졌짐]|없[음다]|미기재|미반영)")
+
+
+def _opinions(items, plan_codes: list[str]) -> list[str]:
+    """검토 의견 정리: 계획서에 이미 있는 코드를 '누락'이라고 한 의견은 버린다(실제로 공통-5가 있는데 누락이라고 쓴 예)."""
+    out = []
+    for x in items or []:
+        x = str(x).strip()
+        codes = set(re.findall(r"(?:건축|설비|공통|사무|승강)-\d+", x))
+        if x and not (codes and codes <= set(plan_codes) and MISSING_RE.search(x)):
+            out.append(x)
+        elif x:
+            log.info("계획서에 있는 코드를 누락이라 한 검토 의견 버림: %s", x)
+    return out[:4]
+
+
+def _grounded(items: list[str], plan_codes: list[str]) -> list[str]:
+    """작업순서 의견은 모델에 넘긴 표준 공정순서(계획서 코드)를 근거로 댄 것만 남긴다.
+    실제로 넘기지도 않은 설비-11·건축-16의 '표준 공정순서'를 인용한 의견이 나왔다."""
+    out = []
+    for x in items:
+        codes = set(re.findall(r"(?:건축|설비|공통|사무|승강)-\d+", x))
+        if codes and codes <= set(plan_codes):
+            out.append(x)
+        else:
+            log.info("근거 코드가 없거나 계획서 밖인 작업순서 의견 버림: %s", x)
+    return out
+
+
+RELATED_STOP = {"작업", "설비", "공사", "보수", "점검", "관리", "업무"}
+MAX_RELATED = 4
+
+
+def related_codes(plan: WorkPlan, table: dict[str, RiskCard], known: list[str]) -> list[str]:
+    """계획서 작업명·순서·방법에 이름이 나오는 작업 코드(공통·사무 제외, 계획서 코드 제외).
+    계획서에 공통 코드만 적힌 경우가 많아(실제 바닥 보수 계획서에 공통-1~5만) 표준 공정순서를 대조할 근거를 넓힌다.
+    '바닥작업' → '바닥'처럼 끝의 '작업'을 떼고 찾는다."""
+    text = " ".join([*plan.tasks, *plan.steps, *plan.methods])
+    hits = []
+    for code, c in table.items():
+        if code in known or code.startswith(GENERIC_PREFIX):
+            continue
+        words = {re.sub(r"작업$", "", w) for w in re.findall(r"[가-힣]{2,}", f"{c.name} {c.content}")}
+        n = sum(1 for w in words - RELATED_STOP if len(w) >= 2 and w in text)
+        if n:
+            hits.append((n, code))
+    return [code for _, code in sorted(hits, key=lambda x: -x[0])[:MAX_RELATED]]
 
 
 def build_briefing(llm, plan: WorkPlan, table: dict[str, RiskCard]) -> BriefingResult:
@@ -266,7 +383,10 @@ def build_briefing(llm, plan: WorkPlan, table: dict[str, RiskCard]) -> BriefingR
     cards = [code_card(table[c]) for c in known]
 
     catalog = "\n".join(f"{c.code} {c.name}" for c in table.values())
-    user = f"## 작업계획서\n{plan_text(plan)}\n\n## 계획서 코드의 위험성평가표\n{cards_text(cards)}\n\n## 전체 코드 목록\n{catalog}"
+    related = related_codes(plan, table, known)
+    rel_text = cards_text([code_card(table[c]) for c in related]) if related else "(없음)"
+    user = (f"## 작업계획서\n{plan_text(plan)}\n\n## 계획서 코드의 위험성평가표\n{cards_text(cards)}\n\n"
+            f"## 작업명과 관련된 코드 (계획서에는 없음, 작업순서 대조·코드 권고 참고용)\n{rel_text}\n\n## 전체 코드 목록\n{catalog}")
     data = _llm_json(llm, REVIEW_PROMPT, user, review_schema(sorted(table)))
 
     suggested = [c for c in _uniq(data.get("suggest_codes") or []) if c in table and c not in known][:MAX_SUGGEST]
@@ -283,6 +403,12 @@ def build_briefing(llm, plan: WorkPlan, table: dict[str, RiskCard]) -> BriefingR
     reattribute(checkpoints, [c for c in cards if c.code in allowed])
     # 오늘 작업 코드(건축·설비·고소·공구…)를 앞으로, 이동·출퇴근·사무는 뒤로 (모델마다 순서가 달라 코드로 정렬)
     checkpoints.sort(key=lambda c: c.code.startswith(GENERIC_PREFIX) and c.code not in WORK_COMMON)
+    kept, per_code = [], {}  # 한 코드가 체크포인트를 독차지하지 않게(실제로 공통-1 이동이 셋)
+    for c in checkpoints:
+        per_code[c.code] = per_code.get(c.code, 0) + 1
+        if per_code[c.code] <= MAX_PER_CODE:
+            kept.append(c)
+    checkpoints = kept
     checkpoints = checkpoints[:MAX_CHECKPOINTS] or fallback_checkpoints(cards)
 
     # 보호구·공구는 오늘 작업 코드(건축·설비·사다리·공구 등)에서 뽑는다. 이동·출퇴근·사무 코드까지 넣으면 매일 같은 긴 목록이 된다
@@ -294,9 +420,9 @@ def build_briefing(llm, plan: WorkPlan, table: dict[str, RiskCard]) -> BriefingR
     ppe = ppe_from(texts)
     result = BriefingResult(
         id=uuid.uuid4().hex, plan=plan, codes=cards, unknown_codes=unknown,
-        step_review=[str(x).strip() for x in data.get("step_review") or [] if str(x).strip()][:4],
-        safety_review=[str(x).strip() for x in data.get("safety_review") or [] if str(x).strip()][:4],
+        step_review=_grounded(_opinions(data.get("step_review"), known), known + related),
+        safety_review=_opinions(data.get("safety_review"), known),
         ppe=ppe, tools=tools, checkpoints=checkpoints,
     )
-    result.script_parts = script_segments(llm, plan, checkpoints, ppe)
+    result.script_parts, result.script_intro = script_segments(llm, plan, checkpoints, ppe)
     return result

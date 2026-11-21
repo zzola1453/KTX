@@ -151,7 +151,7 @@ def test_slides_match_script(tmp_path, monkeypatch):
         {"title": "베임 주의", "detail": "장갑", "code": "건축-1"}]}, {"opening": "인사", "points": ["하나"], "closing": "끝"})
     r = build_briefing(llm, _plan(), _table_obj())
     slides = outputs.slides_for(r)
-    assert [s["say"] for s in slides if not s["tag"].startswith("필수")] == ["인사", "하나", "끝"]
+    assert [s["say"] for s in slides if s["say"] in ("인사", "하나", "끝")] == ["인사", "하나", "끝"]  # 대본과 카드 순서 일치
     assert "장판지 절단 중 부상" in " ".join(slides[-2]["body"])  # 체크포인트 카드에 해당 코드 위험요인
 
     monkeypatch.setattr(outputs, "root", lambda: tmp_path)
@@ -262,7 +262,7 @@ def test_records_kept_media_purged_and_history(tmp_path, monkeypatch):
     s = get_settings()
     monkeypatch.setattr(s, "briefing_media_days", 7)
     monkeypatch.setattr(s, "briefing_keep_days", 1095)
-    llm = FakeLLM({"step_review": ["보양 단계 없음"], "safety_review": [], "suggest_codes": [], "checkpoints": [
+    llm = FakeLLM({"step_review": ["보양 단계 없음 (건축-1 표준 공정순서)"], "safety_review": [], "suggest_codes": [], "checkpoints": [
         {"title": "베임 주의", "detail": "장갑", "code": "건축-1"}]}, {"opening": "인사", "points": ["하나"], "closing": "끝"})
 
     def made(days_ago: int, site: str):
@@ -289,4 +289,75 @@ def test_records_kept_media_purged_and_history(tmp_path, monkeypatch):
     assert [r["site"] for r in outputs.history("진역")] == ["부산진역"]
 
     md = outputs.briefing_markdown(new)
-    assert "### AI 참고 의견" in md and outputs.OPINION_NOTE in md and "(작업순서) 보양 단계 없음" in md
+    assert "### AI 참고 의견" in md and outputs.OPINION_NOTE in md and "(작업순서) 보양 단계 없음 (건축-1 표준 공정순서)" in md
+
+
+INFO = """공정(작업)순서
+기계･기구 및 설비
+안전작업계획서 작성
+및 작업상 위험요인 협의
+↓
+○ 작업표준, 작업절차에 관한 정보
+- 사다리 작업 안전수칙(공통-01)
+○ 기계･기구 및 설비의 사양서, 물질안전보건자료 등의 유해･위험요인에 관한 정보
+- 노루페인트 신나
+- 공구 매뉴얼
+○ 재해사례, 재해통계 등에 관한 정보
+- 아차사고2건
+○ 안전작업허가증 필요작업 유무(유■, 무□)
+안전보호구 착용
+↓
+안전모, 안전화, 안전조끼
+3
+사다리 상태 확인
+↓
+사다리
+2
+↓
+작업완료 보고 및
+사용자 인수인계"""
+
+
+def test_hazard_info_steps_permit_accidents_and_slides():
+    from app.briefing import outputs
+    from app.briefing.review import _opinions, accident_record, permit_needed, process_steps
+
+    assert process_steps(INFO) == ["안전작업계획서 작성 및 작업상 위험요인 협의", "안전보호구 착용", "사다리 상태 확인",
+                                   "작업완료 보고 및 사용자 인수인계"]
+    assert permit_needed(INFO) and not permit_needed(INFO.replace("유■, 무□", "유□, 무■"))
+    assert accident_record(INFO) == "아차사고 2건"
+
+    table = _table_obj()
+    table["공통-5"].hazard_info = INFO
+    plan = _plan()
+    plan.steps, plan.notes, plan.risk_codes = ["자재 반입", "사다리 설치", "바닥 보수"], "우천 시 작업 중지", ["건축-1", "공통-5"]
+    llm = FakeLLM({"step_review": ["보양 단계 없음 (건축-1 표준 공정순서)"],
+                   "safety_review": ["해당 작업의 위험성평가 코드 (공통-5) 가 계획서에 누락됨", "공통-5 작업에 전도방지대 설치가 없음"],
+                   "suggest_codes": [], "checkpoints": [{"title": "사다리 2인 1조", "detail": "최상단 금지", "code": "공통-5"}]},
+                  {"opening": "인사", "plan_intro": "자재 반입부터 설명", "points": ["하나"], "closing": "끝"})
+    r = build_briefing(llm, plan, table)
+    assert r.safety_review == ["공통-5 작업에 전도방지대 설치가 없음"]  # 있는 코드를 '누락'이라 한 의견만 버림
+    assert r.script_intro == "자재 반입부터 설명"
+    card = next(c for c in r.codes if c.code == "공통-5")
+    assert card.permit and card.accidents == "아차사고 2건" and card.steps[0].startswith("안전작업계획서")
+
+    tags = [s["tag"].split(" · ")[0] for s in outputs.slides_for(r)]
+    assert tags == ["아침 안전교육", "오늘 작업 순서", "오늘의 주의작업", "필수 보호구", "체크포인트 1", "물질안전보건자료", "전달사항"]
+    slides = outputs.slides_for(r)
+    assert "안전작업허가증" in slides[2]["say"] and "아차사고 2건" in slides[2]["say"]
+    assert slides[5]["body"][0] == "화학제품: 노루페인트 신나"  # '공구 매뉴얼'은 뺌
+    assert "전달사항: 우천 시 작업 중지" in slides[-1]["body"]
+    assert _opinions(["코드 (건축-9) 누락"], ["건축-1"]) == ["코드 (건축-9) 누락"]  # 계획서에 없는 코드면 살림
+
+
+def test_step_opinions_need_plan_code_and_checkpoint_cap():
+    from app.briefing import outputs
+    from app.briefing.review import _grounded
+
+    assert _grounded(["순서가 이상함", "전원 차단 단계 없음 (설비-11 표준 공정순서)", "보양 없음 (건축-1 표준 공정순서)"],
+                     ["건축-1"]) == ["보양 없음 (건축-1 표준 공정순서)"]
+    cps = [{"title": f"이동 {n}", "detail": "주의", "code": "공통-1"} for n in range(3)]
+    r = build_briefing(FakeLLM({"step_review": [], "safety_review": [], "suggest_codes": [], "checkpoints": cps}, None), _plan(), _table_obj())
+    assert [c.code for c in r.checkpoints] == ["공통-1", "공통-1"]  # 한 코드는 둘까지
+    assert outputs.display_steps(["□ 작업순서 -바닥보수:재료준비→보수부위 확인", "-천정보수: 발판 설치 ->보수", "□ 작업방법 -육안점검"]) == \
+        ["바닥보수:재료준비 → 보수부위 확인", "천정보수: 발판 설치 → 보수"]

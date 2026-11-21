@@ -226,6 +226,9 @@ class CodeCard(BaseModel):
     items: list[dict] = Field(default_factory=list)  # {hazard, accident, measures[]}
     chemicals: list[str] = Field(default_factory=list)  # 위험정보의 MSDS·제품명 줄
     rules: list[str] = Field(default_factory=list)  # 위험정보의 작업표준·작업수칙 줄
+    steps: list[str] = Field(default_factory=list)  # 위험정보의 표준 공정(작업)순서 — 작업순서 검토의 근거
+    permit: bool = False  # 안전작업허가증 필요 작업 (위험정보)
+    accidents: str = ""  # 재해 건수 (위험정보, 예: '아차사고 2건')
     suggested: bool = False  # 계획서엔 없고 검토에서 추가 권고한 코드
 
 
@@ -240,6 +243,7 @@ class BriefingResult(BaseModel):
     tools: list[str] = Field(default_factory=list)  # 공구·자재
     checkpoints: list[Checkpoint] = Field(default_factory=list)
     script_parts: list[str] = Field(default_factory=list)  # 낭독 대본 [인사, 체크포인트별…, 마무리] — 영상 슬라이드와 1:1
+    script_intro: str = ""  # 낭독 대본: 계획서 작업순서 설명 (영상 '오늘 작업 순서' 카드)
     media: dict = Field(default_factory=dict)  # {status: pending|done|error|expired|off, docx, wav, mp4, srt, error}
     created: str = ""  # ISO 시각. 보관 기간 계산과 지난 브리핑 목록 정렬에 쓴다
     author: str = ""
