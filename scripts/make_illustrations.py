@@ -2,6 +2,7 @@
 
     .venv-img\\Scripts\\python scripts\\make_illustrations.py                 # 모든 코드, 코드당 4장
     .venv-img\\Scripts\\python scripts\\make_illustrations.py 공통-5 건축-1 -n 6  # 일부 코드만
+    .venv-img\\Scripts\\python scripts\\make_illustrations.py --work             # 작업 단계 그림(app/briefing/step_illust.json, 단계-N)
 
 후보는 Data/using/illust_candidates/<코드>/<n>.png (git 미추적). 사람이 /briefing/illust 화면에서 고르면
 app/briefing/illust/<코드>.jpg로 저장되고 영상 카드에 붙는다. 그림은 매번 생성하지 않는다 — 틀린 안전 자세가
@@ -20,6 +21,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PROMPTS = Path(__file__).with_name("illust_prompts.json")
+STEPS = ROOT / "app" / "briefing" / "step_illust.json"  # 영상 '오늘 작업 순서' 카드용
 OUT = ROOT / "Data" / "using" / "illust_candidates"
 MODEL = "stabilityai/stable-diffusion-xl-base-1.0"
 OLLAMA = "http://127.0.0.1:11434"
@@ -46,10 +48,13 @@ def main() -> None:
     ap.add_argument("--steps", type=int, default=30)
     ap.add_argument("--size", type=int, default=1024)
     ap.add_argument("--seed", type=int, default=0, help="시작 시드 (다시 만들 때 바꾸면 다른 그림)")
+    ap.add_argument("--work", action="store_true", help="위험성평가 코드 대신 작업 단계 그림(단계-N)을 만든다")
     args = ap.parse_args()
 
     spec = json.loads(PROMPTS.read_text(encoding="utf-8"))
     style, negative = spec.pop("_style"), spec.pop("_negative")
+    if args.work:  # 그림체·금지어는 코드 삽화와 같게
+        spec = {x["id"]: x["prompt"] for x in json.loads(STEPS.read_text(encoding="utf-8"))["items"]}
     codes = args.codes or list(spec)
     missing = [c for c in codes if c not in spec]
     if missing:

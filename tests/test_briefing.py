@@ -334,16 +334,17 @@ def test_hazard_info_steps_permit_accidents_and_slides():
     llm = FakeLLM({"step_review": ["보양 단계 없음 (건축-1 표준 공정순서)"],
                    "safety_review": ["해당 작업의 위험성평가 코드 (공통-5) 가 계획서에 누락됨", "공통-5 작업에 전도방지대 설치가 없음"],
                    "suggest_codes": [], "checkpoints": [{"title": "사다리 2인 1조", "detail": "최상단 금지", "code": "공통-5"}]},
-                  {"opening": "인사", "plan_intro": "자재 반입부터 설명", "points": ["하나"], "closing": "끝"})
+                  {"opening": "인사", "plan_steps": ["반입 설명", "사다리 설명", "보수 설명"], "points": ["하나"], "closing": "끝"})
     r = build_briefing(llm, plan, table)
     assert r.safety_review == ["공통-5 작업에 전도방지대 설치가 없음"]  # 있는 코드를 '누락'이라 한 의견만 버림
-    assert r.script_intro == "자재 반입부터 설명"
+    assert r.script_steps == ["반입 설명", "사다리 설명", "보수 설명"]
     card = next(c for c in r.codes if c.code == "공통-5")
     assert card.permit and card.accidents == "아차사고 2건" and card.steps[0].startswith("안전작업계획서")
 
     tags = [s["tag"].split(" · ")[0] for s in outputs.slides_for(r)]
-    assert tags == ["아침 안전교육", "오늘 작업 순서", "오늘의 주의작업", "필수 보호구", "체크포인트 1", "물질안전보건자료", "전달사항"]
+    assert tags == ["아침 안전교육", "오늘 작업 순서 1/1", "오늘의 주의작업", "필수 보호구", "체크포인트 1", "물질안전보건자료", "전달사항"]
     slides = outputs.slides_for(r)
+    assert slides[1]["say"] == "반입 설명 사다리 설명 보수 설명"  # 짧은 단계 줄은 한 장에 묶고 대본을 이어 읽음
     assert "안전작업허가증" in slides[2]["say"] and "아차사고 2건" in slides[2]["say"]
     assert slides[5]["body"][0] == "화학제품: 노루페인트 신나"  # '공구 매뉴얼'은 뺌
     assert "전달사항: 우천 시 작업 중지" in slides[-1]["body"]
@@ -361,3 +362,23 @@ def test_step_opinions_need_plan_code_and_checkpoint_cap():
     assert [c.code for c in r.checkpoints] == ["공통-1", "공통-1"]  # 한 코드는 둘까지
     assert outputs.display_steps(["□ 작업순서 -바닥보수:재료준비→보수부위 확인", "-천정보수: 발판 설치 ->보수", "□ 작업방법 -육안점검"]) == \
         ["바닥보수:재료준비 → 보수부위 확인", "천정보수: 발판 설치 → 보수"]
+
+
+
+def test_step_slides_one_card_per_task_with_image(tmp_path, monkeypatch):
+    from PIL import Image
+
+    from app.briefing import illust, outputs
+
+    monkeypatch.setattr(illust, "CHOSEN_DIR", tmp_path)
+    Image.new("RGB", (8, 8)).save(tmp_path / "단계-4.jpg")  # 천정 보수
+    Image.new("RGB", (8, 8)).save(tmp_path / "단계-40.jpg")  # 정리정돈
+    r = build_briefing(FakeLLM(None, None), _plan(), _table_obj())
+    r.plan.steps = ["□ 작업순서 -천정보수작업: 재료준비 → 작업발판 등 설치 → 정리정돈", "-작업장 정리정돈: 재료준비 ⇒ 주변정리", "□ 작업방법 -육안"]
+    r.script_steps = []  # 대본이 없으면 줄마다 기본 문장
+    cards = outputs.step_slides(r)
+    assert [c["title"] for c in cards] == ["천정보수작업", "작업장 정리정돈"]
+    assert cards[0]["body"] == ["재료준비", "작업발판 등 설치", "정리정돈"]
+    assert cards[0]["image"].endswith("단계-4.jpg")  # 작업명(천정)이 공통 단계(정리정돈)보다 먼저
+    assert cards[1]["image"].endswith("단계-40.jpg")
+    assert cards[0]["say"] == "천정보수작업은 재료준비, 작업발판 등 설치, 정리정돈 순서로 진행합니다."

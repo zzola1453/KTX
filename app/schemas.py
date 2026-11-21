@@ -243,7 +243,8 @@ class BriefingResult(BaseModel):
     tools: list[str] = Field(default_factory=list)  # 공구·자재
     checkpoints: list[Checkpoint] = Field(default_factory=list)
     script_parts: list[str] = Field(default_factory=list)  # 낭독 대본 [인사, 체크포인트별…, 마무리] — 영상 슬라이드와 1:1
-    script_intro: str = ""  # 낭독 대본: 계획서 작업순서 설명 (영상 '오늘 작업 순서' 카드)
+    script_steps: list[str] = Field(default_factory=list)  # 낭독 대본: 계획서 작업순서 줄별 설명 (영상 '오늘 작업 순서' 카드와 1:1)
+    script_intro: str = ""  # 예전 결과 호환: 작업순서 설명 한 단락
     media: dict = Field(default_factory=dict)  # {status: pending|done|error|expired|off, docx, wav, mp4, srt, error}
     created: str = ""  # ISO 시각. 보관 기간 계산과 지난 브리핑 목록 정렬에 쓴다
     author: str = ""

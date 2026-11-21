@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 
 from app.briefing import illust
-from app.briefing.review import GENERIC_PREFIX, WORK_COMMON, intro_fallback
+from app.briefing.review import GENERIC_PREFIX, WORK_COMMON, display_steps, split_step, step_fallback
 from app.config import get_settings
 from app.generation.prompts import now_label
 from app.generation.report import fill_template, template_for
@@ -133,20 +133,6 @@ def save_docx(r: BriefingResult) -> Path:
 ACCIDENT_RANK = ("중대산업재해", "산업재해", "아차사고")
 
 
-def display_steps(steps: list[str]) -> list[str]:
-    """계획서 작업순서를 카드용으로: OCR이 '□ 작업순서 -바닥보수: 재료준비→…'처럼 칸 이름·글머리를 붙여 오고,
-    작업방법 칸까지 이어 붙이는 일이 있어 '작업방법'이 나오면 거기서 끊는다."""
-    out = []
-    for s in steps:
-        s = re.sub(r"^[□■○●\-·•\s]*(?:작업\s*순서)?[\s:\-·]*", "", s.strip())
-        if re.match(r"작업\s*방법", s):
-            break
-        s = re.sub(r"\s*(?:→|->)\s*", " → ", s)
-        if s:
-            out.append(s)
-    return out
-
-
 def caution_codes(r: BriefingResult) -> list:
     """오늘의 주의작업: 위험정보에 안전작업허가증 필요 또는 재해 기록이 있는 코드. 허가 작업 → 중대재해 → 산업재해 → 아차 순."""
     def rank(c):
@@ -166,18 +152,49 @@ def chemicals_and_rules(r: BriefingResult) -> tuple[list[str], list[str]]:
     return chems, rules
 
 
+MAX_STEP_SLIDES = 6
+
+
+def step_slides(r: BriefingResult) -> list[dict]:
+    """계획서 작업순서 카드. '작업명: 흐름' 줄(계획서 대부분)은 줄마다 한 장 — 작업명을 제목, 흐름을 글머리, 작업에 맞는
+    단계 그림(illust.step_image)을 오른쪽에. 짧은 단계 줄들은 넷씩 묶는다. 대본은 줄별 설명(script_steps)을 이어 읽는다."""
+    lines = display_steps(r.plan.steps)
+    if not lines:
+        return []
+    says = r.script_steps if len(r.script_steps) == len(lines) else None
+    groups: list[list[int]] = []
+    for i, line in enumerate(lines):
+        head, parts = split_step(line)
+        if (head and len(parts) > 1) or not groups or len(groups[-1]) >= 4 or len(" ".join(lines[k] for k in groups[-1])) > 120:
+            groups.append([i])
+        else:
+            groups[-1].append(i)
+    groups = groups[:MAX_STEP_SLIDES]
+    if says is None and r.script_intro:  # 예전 결과: 설명 한 단락을 첫 카드에
+        says = [r.script_intro] + [""] * (len(lines) - 1)
+    out = []
+    for n, g in enumerate(groups, 1):
+        head, parts = split_step(lines[g[0]])
+        single = len(g) == 1 and head and len(parts) > 1
+        say = " ".join(x for x in ((says[k] if says else step_fallback(lines[k])) for k in g) if x)
+        out.append({"tag": f"오늘 작업 순서 {n}/{len(groups)} · 작업계획서",
+                    "title": head if single else "작업은 이렇게 진행합니다",
+                    "body": parts[:8] if single else [lines[k] for k in g],
+                    "say": say or step_fallback(lines[g[0]]), "small": True,
+                    "image": illust.step_image(" ".join(lines[k] for k in g))})
+    return out
+
+
 def slides_for(r: BriefingResult) -> list[dict]:
     """영상 카드: 표지 → 오늘 작업 순서(계획서) → 주의작업 → 보호구 → 체크포인트들 → MSDS·작업수칙 → 전달사항·마무리.
-    표지·체크포인트·마무리 narration은 script_parts와 1:1, 작업 순서는 script_intro, 주의작업·보호구·MSDS는 자료에서 만든 고정 문장."""
+    표지·체크포인트·마무리 narration은 script_parts와 1:1, 작업 순서는 script_steps(줄별), 주의작업·보호구·MSDS는 자료에서 만든 고정 문장."""
     parts = r.script_parts or []
     opening, points, closing = (parts[0], parts[1:-1], parts[-1]) if len(parts) >= 2 else ("", [], "")
     p = r.plan
     head = [*p.tasks[:4], *([f"관리감독자 {p.supervisor}"] if p.supervisor else [])]
     slides = [{"tag": f"아침 안전교육 · {p.date or ''}".strip(" ·"), "title": p.site or "오늘의 작업",
                "body": head, "say": opening}]
-    if steps := display_steps(p.steps):
-        slides.append({"tag": "오늘 작업 순서 · 작업계획서", "title": "작업은 이렇게 진행합니다",
-                       "body": steps[:7], "say": r.script_intro or intro_fallback(steps), "small": True})
+    slides += step_slides(r)
     if caution := caution_codes(r):
         body, say = [], ["오늘 작업 중 특히 주의할 작업입니다."]
         for c in caution:

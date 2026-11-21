@@ -173,7 +173,7 @@ function renderResult(r) {
     </section>
     <section class="card bf-section bf-script">
       <h2>낭독 대본</h2>
-      ${[r.script_parts[0], r.script_intro, ...r.script_parts.slice(1)].filter(Boolean).map((p) => `<p>${esc(p)}</p>`).join("")}
+      ${[r.script_parts[0], ...((r.script_steps || []).length ? r.script_steps : [r.script_intro]), ...r.script_parts.slice(1)].filter(Boolean).map((p) => `<p>${esc(p)}</p>`).join("")}
     </section>
     <section class="card bf-section">
       <h2>위험성평가 세부 (계획서 코드 펼침)</h2>

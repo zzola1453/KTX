@@ -278,8 +278,8 @@ def fallback_checkpoints(cards: list[CodeCard]) -> list[Checkpoint]:
 # ── LLM 2: 낭독 대본 ──
 SCRIPT_PROMPT = """아침 안전교육에서 관리감독자가 그대로 읽을 대본을 씁니다. 계획서 내용을 먼저 설명하고 안전교육으로 이어갑니다.
 - opening: 인사와 오늘 작업 일시·장소·작업 내용 소개 2~3문장
-- plan_intro: 계획서의 작업순서를 순서대로 짚으며 설명하고, 위험한 단계에서는 무엇을 조심할지 한마디씩 붙입니다(3~5문장).
-  계획서 작업순서에 없는 단계는 더하지 않습니다. 작업순서가 없으면 빈 문자열.
+- plan_steps: 계획서 작업순서의 줄마다 한 단락(1~2문장)씩, 주어진 줄 수와 순서 그대로. 그 줄의 작업을 순서대로 짚고,
+  위험한 단계에서는 무엇을 조심할지 한마디 붙입니다. 그 줄에 없는 단계는 더하지 않습니다. 작업순서가 없으면 빈 목록.
 - points: 체크포인트마다 한 단락(2~3문장)씩, 주어진 순서 그대로. 위험요인 → 지킬 행동 순서로, 말하듯 쉬운 문장
 - closing: 전달사항이 있으면 먼저 전하고, 보호구 착용 확인과 마무리 1~2문장 ("안전하지 않으면 작업하지 않는다" 구호 포함)
 숫자·기호·괄호·영문 약어를 피하고 귀로 들어서 알 수 있게 씁니다. 주어진 내용에 없는 것은 더하지 않습니다. 한국어로만 씁니다.
@@ -287,30 +287,63 @@ JSON으로만 답합니다."""
 
 SCRIPT_SCHEMA = {
     "type": "object",
-    "properties": {"opening": {"type": "string"}, "plan_intro": {"type": "string"},
+    "properties": {"opening": {"type": "string"}, "plan_steps": {"type": "array", "items": {"type": "string"}},
                    "points": {"type": "array", "items": {"type": "string"}}, "closing": {"type": "string"}},
-    "required": ["opening", "plan_intro", "points", "closing"],
+    "required": ["opening", "plan_steps", "points", "closing"],
 }
 
 
-def intro_fallback(steps: list[str]) -> str:
-    if not steps:
-        return ""
-    if len(steps) == 1:
-        return f"오늘 작업은 {steps[0]} 순서로 진행합니다."
-    mid = "".join(f" 다음으로 {x}," for x in steps[1:-1])
-    return f"오늘 작업은 먼저 {steps[0]},{mid} 마지막으로 {steps[-1]} 순서로 진행합니다. 단계마다 아래 주의사항을 지켜 주십시오."
+def display_steps(steps: list[str]) -> list[str]:
+    """계획서 작업순서를 카드·대본용 줄로: OCR이 '□ 작업순서 -바닥보수: 재료준비→…'처럼 칸 이름·글머리를 붙여 오고,
+    작업방법 칸까지 이어 붙이는 일이 있어 '작업방법'이 나오면 거기서 끊는다. 화살표(→ ⇒ ->)는 ' → '로 맞춘다."""
+    out = []
+    for s in steps:
+        s = re.sub(r"^[□■○●\-·•\s]*(?:작업\s*순서)?[\s:\-·]*", "", s.strip())
+        if re.match(r"작업\s*방법", s):
+            break
+        s = re.sub(r"\s*(?:→|⇒|->|=>)\s*", " → ", s)
+        if s:
+            out.append(s)
+    return out
 
 
-def script_segments(llm, plan: WorkPlan, checkpoints: list[Checkpoint], ppe: list[str]) -> tuple[list[str], str]:
-    """([인사, 체크포인트별 단락…, 마무리], 작업순서 설명). 영상 슬라이드와 맞춘다. 개수가 안 맞으면 기본 문장으로 채운다."""
+def split_step(line: str) -> tuple[str, list[str]]:
+    """'천정보수작업: 재료준비 → 작업발판 설치 → …' → ('천정보수작업', ['재료준비', '작업발판 설치', …]). 작업명이 없으면 ('', [줄])."""
+    head, flow = (line.split(":", 1) if ":" in line and line.index(":") <= 20 else ("", line))
+    parts = [x.strip(" ,") for x in flow.split(" → ") if x.strip(" ,")]
+    return head.strip(), parts
+
+
+def step_fallback(line: str) -> str:
+    head, parts = split_step(line)
+    flow = ", ".join(parts)
+    return f"{head}{topic(head)} {flow} 순서로 진행합니다." if head and len(parts) > 1 else f"{line.replace(' → ', ', ')}."
+
+
+def topic(word: str) -> str:
+    """받침 있으면 '은', 없으면 '는' ('마감재 보수는', '바닥보수작업은')."""
+    ch = word.strip()[-1:] or "가"
+    return "은" if "가" <= ch <= "힣" and (ord(ch) - 0xAC00) % 28 else "는"
+
+
+def script_segments(llm, plan: WorkPlan, checkpoints: list[Checkpoint], ppe: list[str]) -> tuple[list[str], list[str]]:
+    """([인사, 체크포인트별 단락…, 마무리], [작업순서 줄별 설명…]). 영상 카드와 맞춘다. 개수가 안 맞으면 기본 문장으로 채운다."""
     user = (
         f"작업일시: {plan.date}\n작업장소: {plan.site}\n작업: {', '.join(plan.tasks)}\n"
-        + "작업순서:\n" + "".join(f"- {x}\n" for x in plan.steps)
+        + "작업순서(줄마다 plan_steps 하나):\n" + "".join(f"{n}. {x}\n" for n, x in enumerate(display_steps(plan.steps), 1))
         + f"확인 및 전달사항: {plan.notes or '(없음)'}\n필수 보호구: {', '.join(ppe)}\n체크포인트:\n"
         + "\n".join(f"{n}. {c.title} — {c.detail}" for n, c in enumerate(checkpoints, 1))
     )
+    lines = display_steps(plan.steps)
+
+    def fits(d: dict) -> bool:  # 카드와 1:1이어야 쓴다. 모델이 줄 수를 가끔 틀려서(실제로 작업 다섯 줄 전부 기본 문장이 됨) 한 번 더 묻는다
+        return len(d.get("points") or []) == len(checkpoints) and len(d.get("plan_steps") or []) == len(lines)
+
     data = _llm_json(llm, SCRIPT_PROMPT, user, SCRIPT_SCHEMA)
+    if data and not fits(data):
+        log.info("대본 단락 수가 카드와 달라 다시 요청합니다")
+        retry = _llm_json(llm, SCRIPT_PROMPT, user, SCRIPT_SCHEMA)
+        data = retry if fits(retry) else data
     points = [str(p).strip() for p in data.get("points") or []]
     if len(points) != len(checkpoints) or not all(points):
         points = [f"{n}번째, {c.title}. {c.detail}" for n, c in enumerate(checkpoints, 1)]
@@ -318,12 +351,14 @@ def script_segments(llm, plan: WorkPlan, checkpoints: list[Checkpoint], ppe: lis
         f"안녕하십니까. 오늘 작업은 {plan.site or '현장'}에서 {', '.join(plan.tasks[:3]) or '보수 작업'}입니다. "
         "작업 전에 꼭 지킬 안전수칙을 확인하겠습니다."
     )
-    intro = (str(data.get("plan_intro") or "").strip() or intro_fallback(plan.steps)) if plan.steps else ""
+    steps = [str(x).strip() for x in data.get("plan_steps") or []]
+    if len(steps) != len(lines) or not all(steps):
+        steps = [step_fallback(x) for x in lines]
     closing = str(data.get("closing") or "").strip() or (
         (f"전달사항입니다. {plan.notes}. " if plan.notes else "")
         + f"작업 전 {', '.join(ppe) or '안전보호구'} 착용을 서로 확인해 주십시오. 안전하지 않으면 작업하지 않는다. 오늘도 안전하게 작업합시다."
     )
-    return [opening, *points, closing], intro
+    return [opening, *points, closing], steps
 
 
 # '코드가 누락'류만 본다 — '공통-5 작업에 전도방지대 설치가 없음'처럼 코드는 있고 조치가 빠졌다는 의견은 살린다
@@ -424,5 +459,5 @@ def build_briefing(llm, plan: WorkPlan, table: dict[str, RiskCard]) -> BriefingR
         safety_review=_opinions(data.get("safety_review"), known),
         ppe=ppe, tools=tools, checkpoints=checkpoints,
     )
-    result.script_parts, result.script_intro = script_segments(llm, plan, checkpoints, ppe)
+    result.script_parts, result.script_steps = script_segments(llm, plan, checkpoints, ppe)
     return result

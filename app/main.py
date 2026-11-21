@@ -488,6 +488,7 @@ def illust_list() -> list[dict]:
         names = {c: v.name for c, v in risk_table().items()}
     except Exception:  # noqa: BLE001 — 위험성평가표가 없어도 그림은 고를 수 있다
         pass
+    names |= illust.step_labels()  # 단계-N: 작업 단계 그림
     return [{**row, "name": names.get(row["code"], "")} for row in illust.listing()]
 
 
