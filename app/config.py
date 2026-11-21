@@ -52,6 +52,10 @@ class Settings(BaseSettings):
     briefing_font: Path = Path("C:/Windows/Fonts/malgun.ttf")  # 영상 카드 글꼴
     briefing_font_bold: Path = Path("C:/Windows/Fonts/malgunbd.ttf")
     briefing_subtitles: bool = True  # 영상 아래 띠에 낭독 문장 자막
+    # 교육 기록 보관: 검토 결과(result.json)와 docx는 오래 두고, 용량이 큰 음성·영상·카드는 짧게(필요하면 화면에서 다시 만든다).
+    # 안전보건교육 실시 기록은 보존 의무가 있다(3년으로 안내됨 — 사업소 규정에 맞춰 조정).
+    briefing_keep_days: int = 1095
+    briefing_media_days: int = 7
     # melo: MeloTTS 한국어(로컬 신경망, 전용 환경 .venv-tts 필요 — 없으면 sapi로 대신). sapi: Windows 내장 음성(억양이 기계적)
     tts_engine: str = "melo"
     tts_python: Path = ROOT / ".venv-tts" / "Scripts" / "python.exe"  # MeloTTS 전용 환경의 파이썬 (scripts/setup_tts.ps1)

@@ -24,6 +24,12 @@
     .bf-chip { padding: 4px 10px; border-radius: 999px; background: var(--warn-bg); color: var(--warn-ink); font-size: 13px; font-weight: 600; }
     .bf-chip.tool { background: transparent; border: 1px solid var(--border); color: var(--text); font-weight: 500; }
     .bf-review li { margin: 4px 0; line-height: 1.5; }
+    .bf-review h3 { font-size: 14px; margin: 10px 0 4px; display: flex; gap: 6px; align-items: center; }
+    .bf-ref { font-size: 12px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); font-weight: 600; }
+    .bf-hist { width: 100%; border-collapse: collapse; font-size: 14px; }
+    .bf-hist td, .bf-hist th { padding: 8px 6px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+    .bf-hist th { font-size: 13px; color: var(--muted); font-weight: 600; }
+    .bf-hist button { background: none; border: 0; padding: 0; color: var(--brand); cursor: pointer; text-align: left; font: inherit; text-decoration: underline; }
     .bf-media { display: grid; gap: 12px; }
     .bf-media video { width: 100%; border-radius: 10px; background: #000; }
     .bf-media audio { width: 100%; }
@@ -98,6 +104,12 @@
       </section>
 
       <section id="result"></section>
+      <section class="card bf-section" id="historyCard">
+        <h2>지난 브리핑 (교육 기록)</h2>
+        <p class="hint">검토 결과와 브리핑 문서는 교육 기록으로 보관합니다. 음성·영상은 용량 때문에 며칠 뒤 지우며, 필요하면 다시 만들 수 있습니다.</p>
+        <label class="field">찾기<input id="historyQ" maxlength="100" placeholder="작업장소, 작업명, 관리번호, 작성자, 코드"></label>
+        <div id="historyList"><p class="hint">불러오는 중…</p></div>
+      </section>
     </div>
   </main>
 </div>

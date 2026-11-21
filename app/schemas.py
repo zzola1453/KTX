@@ -209,6 +209,7 @@ class WorkPlan(BaseModel):
 
 class BriefingRequest(BaseModel):
     plan: WorkPlan
+    author: str = Field("", max_length=50)  # 화면 위 '이름 또는 사번' (교육 기록에 남김)
 
 
 class Checkpoint(BaseModel):
@@ -239,4 +240,6 @@ class BriefingResult(BaseModel):
     tools: list[str] = Field(default_factory=list)  # 공구·자재
     checkpoints: list[Checkpoint] = Field(default_factory=list)
     script_parts: list[str] = Field(default_factory=list)  # 낭독 대본 [인사, 체크포인트별…, 마무리] — 영상 슬라이드와 1:1
-    media: dict = Field(default_factory=dict)  # {status: pending|done|error, docx, wav, mp4, error}
+    media: dict = Field(default_factory=dict)  # {status: pending|done|error|expired|off, docx, wav, mp4, srt, error}
+    created: str = ""  # ISO 시각. 보관 기간 계산과 지난 브리핑 목록 정렬에 쓴다
+    author: str = ""

@@ -117,10 +117,11 @@ $("#planForm").addEventListener("submit", async (e) => {
   btn.disabled = true;
   $("#reviewStatus").innerHTML = busy("검토하고 교육자료를 만드는 중입니다…");
   try {
-    const res = await postJSON("/briefing/review", { plan });
+    const res = await postJSON("/briefing/review", { plan, author: getUser() || "" });
     renderResult(res);
     $("#reviewStatus").innerHTML = "";
     setStep(3);
+    loadHistory();
   } catch (err) {
     $("#reviewStatus").innerHTML = `<p class="error">${esc(isNetError(err) ? NET_ERR : err.message)}</p>`;
   } finally {
@@ -130,12 +131,18 @@ $("#planForm").addEventListener("submit", async (e) => {
 
 function renderResult(r) {
   const sug = r.codes.filter((c) => c.suggested);
-  const reviews = [
-    ...r.step_review.map((x) => `<li><b>작업순서</b> ${esc(x)}</li>`),
-    ...r.safety_review.map((x) => `<li><b>안전조치</b> ${esc(x)}</li>`),
+  const checks = [
     ...(r.unknown_codes.length ? [`<li><b>코드 확인</b> 위험성평가표에 없는 코드: ${r.unknown_codes.map(esc).join(", ")}</li>`] : []),
     ...(sug.length ? [`<li><b>추가 권고</b> ${sug.map((c) => `<span class="bf-code sug">${esc(c.code)} ${esc(c.name)}</span>`).join(" ")}</li>`] : []),
   ];
+  const opinions = [
+    ...r.step_review.map((x) => `<li><b>작업순서</b> ${esc(x)}</li>`),
+    ...r.safety_review.map((x) => `<li><b>안전조치</b> ${esc(x)}</li>`),
+  ];
+  // 체크포인트는 위험성평가표 코드에 묶이지만, 의견은 모델이 근거 없이 쓴 것 → 확정 사항처럼 보이지 않게 따로 표시
+  const reviewHtml = (checks.length ? `<h3>위험성평가표 대조 결과</h3><ul>${checks.join("")}</ul>` : "")
+    + (opinions.length ? `<h3>AI 참고 의견 <span class="bf-ref">참고</span></h3><p class="hint">AI가 계획서를 읽고 낸 의견으로, 근거 자료에 묶여 있지 않습니다. 관리감독자가 확인한 뒤 반영하세요.</p><ul>${opinions.join("")}</ul>` : "")
+    || "<ul><li>특이사항 없음</li></ul>";
   const chems = r.codes.flatMap((c) => c.chemicals.map((x) => `<li><b>${esc(c.code)}</b> ${esc(x)}</li>`));
   $("#result").innerHTML = `
     <section class="card bf-section">
@@ -149,7 +156,7 @@ function renderResult(r) {
     </section>
     <section class="card bf-section">
       <h2>작업순서 · 안전조치 검토</h2>
-      <ul class="bf-review">${reviews.join("") || "<li>특이사항 없음</li>"}</ul>
+      <div class="bf-review">${reviewHtml}</div>
       ${chems.length ? `<h2 style="margin-top:12px">물질안전보건자료(MSDS) · 장비 정보</h2><ul class="bf-review">${chems.join("")}</ul><p class="hint">화학물질은 해당 제품 MSDS의 취급·보호구·응급조치 항목을 작업 전 확인하세요.</p>` : ""}
     </section>
     <section class="card bf-section">
@@ -193,8 +200,51 @@ async function renderMedia(id, media) {
       <div class="bf-cards">${cards}</div>`;
     return;
   }
-  const why = media.status === "error" ? `음성·영상을 만들지 못했습니다: ${esc(media.error || "")}` : "서버에 음성 합성(pyttsx3)이 없어 문서만 만들었습니다.";
-  box.innerHTML = `${docx}<p class="hint">${why}</p>`;
+  if (media.status === "expired" || media.status === "error") {
+    const why = media.status === "error" ? `음성·영상을 만들지 못했습니다: ${esc(media.error || "")}` : "보관 기간이 지나 음성·영상을 지웠습니다. 검토 결과로 다시 만들 수 있습니다(1~2분).";
+    box.innerHTML = `${docx}<p class="hint">${why}</p><div><button type="button" class="btn ghost" id="remakeBtn">음성·영상 다시 만들기</button></div>`;
+    $("#remakeBtn").addEventListener("click", async () => {
+      try {
+        renderMedia(id, await postJSON(`/briefing/${id}/media`, {}));
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+    return;
+  }
+  box.innerHTML = `${docx}<p class="hint">서버에 음성 합성 환경이 없어 문서만 만들었습니다.</p>`;
 }
+
+// ── 지난 브리핑(교육 기록) ─────────────────────────
+const MEDIA_LABEL = { done: "영상 있음", expired: "영상 지움", pending: "만드는 중", error: "영상 실패", off: "문서만" };
+
+async function loadHistory() {
+  const q = $("#historyQ").value.trim();
+  try {
+    const rows = await getJSON(`/briefing/history?q=${encodeURIComponent(q)}`);
+    $("#historyList").innerHTML = rows.length
+      ? `<div class="table-wrap"><table class="bf-hist"><thead><tr><th>만든 때</th><th>작업</th><th>작업장소</th><th>작성자</th><th>교육자료</th></tr></thead><tbody>${rows.map((r) => `
+        <tr><td>${esc(r.created.replace("T", " "))}</td>
+          <td><button type="button" data-id="${esc(r.id)}">${esc(r.tasks.join(", ") || r.no || "작업")}</button>${r.no ? `<br><span class="hint">${esc(r.no)}</span>` : ""}</td>
+          <td>${esc(r.site)}</td><td>${esc(r.author || "")}</td><td>${esc(MEDIA_LABEL[r.media] || "")}</td></tr>`).join("")}</tbody></table></div>`
+      : `<p class="hint">${q ? "찾는 브리핑이 없습니다." : "아직 만든 브리핑이 없습니다."}</p>`;
+  } catch (err) {
+    $("#historyList").innerHTML = `<p class="error">${esc(err.message)}</p>`;
+  }
+}
+
+$("#historyList").addEventListener("click", async (e) => {
+  const b = e.target.closest("button[data-id]");
+  if (!b) return;
+  try {
+    renderResult(await getJSON(`/briefing/${b.dataset.id}/result`));
+    setStep(3);
+  } catch (err) {
+    toast(err.message);
+  }
+});
+let historyTimer;
+$("#historyQ").addEventListener("input", () => { clearTimeout(historyTimer); historyTimer = setTimeout(loadHistory, 300); });
+loadHistory();
 
 getJSON("/briefing/codes").then((list) => { codeNames = Object.fromEntries(list.map((c) => [c.code, c.name])); renderCodes(); }).catch(() => {});

@@ -249,3 +249,44 @@ def test_captions_split_and_srt(tmp_path):
 
     srt = video.write_srt([(0.0, 1.5, "가"), (1.8, 62.25, "나")], tmp_path / "a.srt").read_text(encoding="utf-8")
     assert srt == "1\n00:00:00,000 --> 00:00:01,500\n가\n\n2\n00:00:01,800 --> 00:01:02,250\n나\n\n"
+
+
+def test_records_kept_media_purged_and_history(tmp_path, monkeypatch):
+    import os
+    import time
+
+    from app.briefing import outputs
+    from app.config import get_settings
+
+    monkeypatch.setattr(outputs, "root", lambda: tmp_path)
+    s = get_settings()
+    monkeypatch.setattr(s, "briefing_media_days", 7)
+    monkeypatch.setattr(s, "briefing_keep_days", 1095)
+    llm = FakeLLM({"step_review": ["보양 단계 없음"], "safety_review": [], "suggest_codes": [], "checkpoints": [
+        {"title": "베임 주의", "detail": "장갑", "code": "건축-1"}]}, {"opening": "인사", "points": ["하나"], "closing": "끝"})
+
+    def made(days_ago: int, site: str):
+        r = build_briefing(llm, _plan(), _table_obj())
+        r.plan.site, r.author = site, "홍길동"
+        r.created = time.strftime("%Y-%m-%dT%H:%M", time.localtime(time.time() - days_ago * 86400))
+        r.media = {"docx": True, "status": "done"}
+        outputs.save_result(r)
+        for n in [*outputs.MEDIA_FILES, "브리핑.docx", "card00.png"]:
+            (tmp_path / r.id / n).write_bytes(b"x")
+        os.utime(tmp_path / r.id / "result.json")  # 음성 생성 뒤 다시 써진 것처럼 — 보관 기간은 created로 센다
+        return r
+
+    new, old, ancient = made(1, "부산역"), made(30, "부산진역"), made(1200, "구포역")
+    outputs.purge()
+    assert (tmp_path / new.id / "브리핑.mp4").exists()
+    assert not (tmp_path / old.id / "브리핑.mp4").exists() and not (tmp_path / old.id / "card00.png").exists()
+    assert (tmp_path / old.id / "브리핑.docx").exists()  # 교육 기록은 남김
+    assert outputs.load_result(old.id).media["status"] == "expired"
+    assert not (tmp_path / ancient.id).exists()
+
+    rows = outputs.history()
+    assert [r["site"] for r in rows] == ["부산역", "부산진역"] and rows[0]["author"] == "홍길동"
+    assert [r["site"] for r in outputs.history("진역")] == ["부산진역"]
+
+    md = outputs.briefing_markdown(new)
+    assert "### AI 참고 의견" in md and outputs.OPINION_NOTE in md and "(작업순서) 보양 단계 없음" in md

@@ -247,7 +247,11 @@ def f07():
     ])
     doc.add_paragraph("{{본문}}")  # 검토 결과(app.briefing.outputs.briefing_markdown)가 들어간다
     heading(doc, "교육 확인")
-    table(doc, [["교육자", "(서명)", "교육 인원", "명"]])
+    table(doc, [["교육자", "(서명)", "교육 인원", "명"], ["교육 시간", "  :   ~   :  ", "교육 장소", ""]])
+    heading(doc, "교육 참석자 확인")  # 교육일지로 바로 쓰게 참석자가 직접 서명 (20명)
+    head = ["번호", "소속", "성명", "서명"] * 2
+    table(doc, [head] + [[str(i), "", "", "", str(i + 10), "", "", ""] for i in range(1, 11)], labels=False, head=True)
+    note(doc, "※ '작업순서 · 안전조치 검토'의 AI 참고 의견은 근거 자료에 묶여 있지 않습니다. 관리감독자가 확인한 뒤 반영하십시오.")
     finish(doc, "F07_안전교육브리핑")
 
 

@@ -564,7 +564,35 @@ async def briefing_review(req: BriefingRequest) -> dict:
     if plan.risk_text and not plan.risk_codes:
         plan.risk_codes = parse_codes(plan.risk_text)
     res = await run_in_threadpool(build_briefing, briefing_llm(), plan, table)
+    res.author = req.author.strip()
     return outputs.result_json(await run_in_threadpool(outputs.publish, res))
+
+
+@app.get("/briefing/history")
+def briefing_history(q: str = Query("", max_length=100)) -> list[dict]:
+    """지난 브리핑(교육 기록) 목록, 최근 순."""
+    from app.briefing import outputs
+
+    return outputs.history(q)
+
+
+@app.get("/briefing/{bid}/result")
+def briefing_result(bid: str) -> dict:
+    from app.briefing import outputs
+
+    if (r := outputs.load_result(bid)) is None:
+        raise HTTPException(404, "브리핑이 없습니다(보관 기간이 지났을 수 있습니다).")
+    return outputs.result_json(r)
+
+
+@app.post("/briefing/{bid}/media")
+def briefing_remake_media(bid: str) -> dict:
+    """보관 기간이 지나 지운 음성·영상을 다시 만든다."""
+    from app.briefing import outputs
+
+    if (r := outputs.remake_media(bid)) is None:
+        raise HTTPException(404, "브리핑이 없습니다.")
+    return r.media
 
 
 @app.get("/briefing/{bid}/status")
