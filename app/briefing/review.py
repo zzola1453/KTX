@@ -155,6 +155,64 @@ def _llm_json(llm, system: str, user: str, schema: dict) -> dict:
         return {}
 
 
+# ── 근거 코드 바로잡기 ──
+# 모델이 내용은 맞게 쓰고 근거 코드만 엉뚱하게 붙이는 일이 있다(사다리 주의사항에 설비-3 위생설비).
+# 가장 믿을 만한 신호는 코드 이름(작업명)의 말이 체크포인트에 나오는가다('고소장비-사다리작업'의 '사다리').
+# 본문 단어 겹침만으로 고르면 짧은 문장끼리 우연히 겹친 말(바닥·주변·금지) 때문에 엉뚱한 코드로 바뀌어서,
+# 모델이 고른 코드가 문장과 전혀 안 맞고 다른 코드 이름이 제목에 나올 때만 바꾼다. 여럿이면 본문 겹침으로 고른다.
+_STOP_NOUNS = {"작업", "안전", "착용", "철저", "확인", "주의", "실시", "사용", "시행", "작업자", "작업장", "설비", "장비", "기구", "기계"}
+
+
+def _nouns(text: str) -> set[str]:
+    from app.retrieval.bm25 import _kiwi
+
+    return {t.form for t in _kiwi().tokenize(text) if t.tag in ("NNG", "NNP", "XR") and len(t.form) > 1} - _STOP_NOUNS
+
+
+def _name_words(c: CodeCard) -> set[str]:
+    """작업명·작업내용의 단어 ('공기구-드릴' → 공기구, 드릴 / '고속절단기(그라인더, 타일커팅기 …)').
+    형태소 분석을 거치지 않는다 — '드릴'을 '드리다'로 읽어 버린다."""
+    return set(re.findall(r"[가-힣]{2,}", f"{c.name} {c.content}")) - _STOP_NOUNS
+
+
+def _matches(words: set[str], text: str, nouns: set[str]) -> list[str]:
+    """이름 단어가 문장에 있거나('드릴'), 문장의 명사가 이름 단어 안에 있으면('타일' ⊂ '타일커팅기') 일치."""
+    return sorted(w for w in words if w in text or any(n in w for n in nouns))
+
+
+def _card_text(c: CodeCard) -> str:
+    return " ".join([c.name, c.content] + [f"{i['hazard']} {' '.join(i['measures'])}" for i in c.items])
+
+
+def reattribute(checkpoints: list[Checkpoint], cards: list[CodeCard]) -> list[Checkpoint]:
+    """체크포인트마다 근거 코드를 확인하고, 이름이 맞는 코드가 따로 있으면 바꾼다. 바꾼 경우 로그를 남긴다."""
+    if len(cards) < 2:
+        return checkpoints
+    names = {c.code: _name_words(c) for c in cards}
+    body = {c.code: _nouns(_card_text(c)) for c in cards}
+    df: dict[str, int] = {}  # 여러 코드에 두루 나오는 명사(넘어짐·보호구)는 덜 친다
+    for g in body.values():
+        for w in g:
+            df[w] = df.get(w, 0) + 1
+
+    for cp in checkpoints:
+        text, title = f"{cp.title} {cp.detail}", _nouns(cp.title)
+        # 그대로 두는 경우: 모델이 고른 코드의 이름이 문장에 나오거나, 그 코드 본문에 제목의 특징적인 말(두 코드 이하에만 나옴)이 있다
+        if cp.code not in body or _matches(names[cp.code], text, _nouns(text)) or any(df[w] <= 2 for w in title & body[cp.code]):
+            continue
+        # 바꾸는 근거는 제목에서만 찾는다 (설명 문장에 곁들인 '바닥'·'타일'·'이동'이 다른 코드 이름과 우연히 겹쳐서)
+        # 이동·출퇴근·사무처럼 매일 붙는 코드로는 바꾸지 않는다 — 고치려는 건 작업 위험의 출처다
+        hits = {code: _matches(ws, cp.title, title) for code, ws in names.items()
+                if not (code.startswith(GENERIC_PREFIX) and code not in WORK_COMMON)}
+        candidates = [code for code, hit in hits.items() if hit]
+        if not candidates:
+            continue
+        best = max(candidates, key=lambda code: (len(hits[code]), sum(1 / df[w] for w in title & body[code])))
+        log.info("체크포인트 근거 코드 %s → %s (이름 일치 %s): %s", cp.code, best, hits[best], cp.title)
+        cp.code = best
+    return checkpoints
+
+
 def fallback_checkpoints(cards: list[CodeCard]) -> list[Checkpoint]:
     ordered = sorted(cards, key=lambda c: c.code.startswith(GENERIC_PREFIX))
     out = []
@@ -222,6 +280,7 @@ def build_briefing(llm, plan: WorkPlan, table: dict[str, RiskCard]) -> BriefingR
             continue
         if c.code in allowed and c.title and c.detail:
             checkpoints.append(c)
+    reattribute(checkpoints, [c for c in cards if c.code in allowed])
     # 오늘 작업 코드(건축·설비·고소·공구…)를 앞으로, 이동·출퇴근·사무는 뒤로 (모델마다 순서가 달라 코드로 정렬)
     checkpoints.sort(key=lambda c: c.code.startswith(GENERIC_PREFIX) and c.code not in WORK_COMMON)
     checkpoints = checkpoints[:MAX_CHECKPOINTS] or fallback_checkpoints(cards)

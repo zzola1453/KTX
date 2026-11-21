@@ -169,3 +169,27 @@ def test_speakable_reads_numbers_and_symbols():
     assert speakable("부산역(위생,배관) 2층, 2인 1조로 3명") == "부산역 이층, 이인 일조로 세 명"
     assert speakable("1번째, 전원 off 후 작업; MCC판넬 (공통-5)") == "첫째, 전원 오프 후 작업. 엠씨씨판넬"
     assert speakable("공통-11 기준 2m, 1 번출, 10시, 5번 반복") == "공통 십일번 기준 이미터, 일번출, 열 시, 다섯 번 반복"
+
+
+def test_reattribute_fixes_wrong_code_only_when_clear():
+    from app.briefing.review import reattribute
+    from app.schemas import Checkpoint, CodeCard
+
+    def card(code, name, content, hazard, measure):
+        return CodeCard(code=code, name=name, content=content,
+                        items=[{"hazard": hazard, "accident": "", "measures": [measure]}])
+
+    cards = [
+        card("설비-3", "위생설비 작업", "위생설비 교체", "세면대 운반 중 중량물에 의한 요통", "2인1조 운반"),
+        card("공통-5", "고소장비-사다리작업", "사다리 작업", "사다리 상단부 사용으로 떨어짐", "2인1조, 최상단 사용 금지"),
+        card("공통-11", "공기구-드릴", "공기구-드릴", "회전부 말림", "장갑 착용 금지"),
+        card("공통-1", "작업장 내 이동(도보)", "작업장 내 이동", "바닥 물기로 넘어짐", "미끄럼 주의"),
+    ]
+    cps = [
+        Checkpoint(title="사다리는 2인 1조, 최상단 작업 금지", detail="사다리 사용 시 두 사람이 함께", code="설비-3"),  # 틀림 → 공통-5
+        Checkpoint(title="중량물 이동 시 2인 1조", detail="세면대 운반은 두 사람이", code="설비-3"),  # 본문에 중량물 → 유지
+        Checkpoint(title="드릴 사용 시 장갑 금지", detail="회전부에 말려 들어갈 수 있다", code="공통-11"),  # '드릴'을 형태소 분석이 놓쳐도 유지
+        Checkpoint(title="사무실 이동 시 동선 확보", detail="급하게 뛰지 않는다", code="공통-1"),  # 이름 일치 → 유지
+    ]
+    reattribute(cps, cards)
+    assert [c.code for c in cps] == ["공통-5", "설비-3", "공통-11", "공통-1"]
