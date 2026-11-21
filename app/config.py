@@ -41,6 +41,20 @@ class Settings(BaseSettings):
     # 질의 확장용 동의어 사전 (없으면 확장 안 함). 형식은 app/retrieval/synonyms.py 참고
     synonyms_path: Path = ROOT / "Data" / "synonyms.json"
 
+    # 아침 안전교육 브리핑 (app/briefing). 코레일 실자료라 git 미추적 폴더에 둔다
+    korail_dir: Path = ROOT / "Data" / "코레일 자료" / "코레일 자료"
+    risk_table_name: str = "6. 위험성평가표.hwpx"  # 코드(건축-1 …)별 유해위험요인·현재 안전조치
+    hazard_info_name: str = "5. 안전보건상 위험정보.hwp"  # 코드별 공정순서·기계기구·화학물질·작업수칙
+    # 브리핑 전용 모델. 계획서 10건 평가(scripts/eval_briefing.py)에서 qwen3.5:9b가 OCR 코드 일치 10/10(qwen2.5vl 대신 쓸 수 있는
+    # gemma4:12b 5/10, gemma3:4b 0/10)이고, 검토도 qwen2.5:14b보다 구체적이고 빠르다(중앙 12.8초 vs 20.7초). 한 모델로 둘 다 하면 GPU 교체가 없다
+    briefing_vlm_model: str = "qwen3.5:9b"
+    briefing_llm_model: str = "qwen3.5:9b"
+    briefing_font: Path = Path("C:/Windows/Fonts/malgun.ttf")  # 영상 카드 글꼴
+    briefing_font_bold: Path = Path("C:/Windows/Fonts/malgunbd.ttf")
+    tts_engine: str = "sapi"  # sapi: Windows 내장 음성(pyttsx3). 다른 엔진은 app/briefing/tts.py에 추가
+    tts_voice: str = "Heami"  # 음성 이름 일부 (Microsoft Heami Desktop = 한국어)
+    tts_rate: int = 170  # 분당 단어 수 (pyttsx3 기본 200은 한국어로 빠르다)
+
     @property
     def chunks_path(self) -> Path:
         return self.using_dir / "chunks.jsonl"

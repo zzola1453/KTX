@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>안전교육 · 코레일챗</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23005bac'/%3E%3Ctext x='16' y='21' font-family='sans-serif' font-size='14' font-weight='700' fill='white' text-anchor='middle'%3Eko%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/style.css">
+  <style>
+    .bf-steps { display: flex; gap: 8px; margin: 4px 0 16px; font-size: 13px; color: var(--muted); flex-wrap: wrap; }
+    .bf-steps span[aria-current="step"] { color: var(--text); font-weight: 700; }
+    .bf-plans { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+    .bf-codes { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 6px; }
+    .bf-code { font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); font-weight: 500; }
+    .bf-code.bad { border-color: var(--danger); color: var(--danger); }
+    .bf-code.sug { background: var(--warn-bg); color: var(--warn-ink); border-color: transparent; }
+    .bf-section { margin-top: 14px; }
+    .bf-cp { display: grid; grid-template-columns: 28px 1fr; gap: 4px 10px; padding: 10px 0; border-top: 1px solid var(--border); }
+    .bf-cp:first-child { border-top: 0; }
+    .bf-cp .n { width: 26px; height: 26px; border-radius: 50%; background: var(--brand); color: var(--brand-ink); display: grid; place-items: center; font-weight: 700; font-size: 13px; }
+    .bf-cp strong { font-size: 15px; }
+    .bf-cp p { margin: 2px 0 0; font-size: 14px; line-height: 1.55; }
+    .bf-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+    .bf-chip { padding: 4px 10px; border-radius: 999px; background: var(--warn-bg); color: var(--warn-ink); font-size: 13px; font-weight: 600; }
+    .bf-chip.tool { background: transparent; border: 1px solid var(--border); color: var(--text); font-weight: 500; }
+    .bf-review li { margin: 4px 0; line-height: 1.5; }
+    .bf-media { display: grid; gap: 12px; }
+    .bf-media video { width: 100%; border-radius: 10px; background: #000; }
+    .bf-media audio { width: 100%; }
+    .bf-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+    .bf-cards img { width: 100%; border-radius: 6px; border: 1px solid var(--border); }
+    .bf-script p { margin: 0 0 10px; line-height: 1.7; }
+    .bf-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .bf-table th, .bf-table td { border: 1px solid var(--border); padding: 6px 8px; text-align: left; vertical-align: top; }
+    .bf-table th { background: var(--surface, rgba(127,127,127,.08)); }
+    details.bf-detail { border-top: 1px solid var(--border); padding: 8px 0; }
+    details.bf-detail summary { cursor: pointer; font-weight: 600; }
+    .spinner { width: 16px; height: 16px; border: 2px solid var(--border); border-top-color: var(--brand); border-radius: 50%; animation: bf-spin .8s linear infinite; }
+    @keyframes bf-spin { to { transform: rotate(360deg); } }
+    .bf-busy { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }
+    @media (max-width: 640px) { .field-row { flex-direction: column; gap: 0; } }
+  </style>
+</head>
+<body>
+<div class="page">
+  <header class="page-head">
+    <a class="brand" href="/" aria-label="코레일챗 홈"><span class="logo">ko</span><span class="brand-text"><strong>코레일챗</strong><small>ko-chat</small></span></a>
+    <nav class="page-nav" aria-label="페이지">
+      <a href="/">채팅</a><a href="/library">자료실</a><a href="/training">훈련</a><a href="/briefing" aria-current="page">안전교육</a><a href="/estimate">견적 검토</a><a href="/admin">통계</a>
+    </nav>
+    <button class="icon-btn" id="themeToggle" aria-label="화면 테마 전환" title="테마 전환"><svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
+    <label class="user-field"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><input id="userName" maxlength="50" placeholder="이름 또는 사번" aria-label="이름 또는 사번" autocomplete="off"></label>
+  </header>
+  <main class="page-body">
+    <div class="wrap">
+      <h1>아침 안전교육 브리핑</h1>
+      <p class="lead">작업계획서를 올리면 계획서에 번호로만 적힌 위험성평가 항목을 펼쳐 작업순서·안전조치를 검토하고, 교육용 체크포인트·음성·슬라이드 영상을 만듭니다.</p>
+      <div class="bf-steps" id="steps"><span data-s="1" aria-current="step">① 계획서 올리기</span><span>›</span><span data-s="2">② 내용 확인·수정</span><span>›</span><span data-s="3">③ 교육자료</span></div>
+
+      <form class="card" id="readForm">
+        <label class="field">작업계획서 (스캔 PDF·사진·hwpx·hwp·txt)<input type="file" name="file" accept=".pdf,.png,.jpg,.jpeg,.hwpx,.hwp,.txt" required>
+          <span class="hint">스캔본은 서버의 비전 모델이 읽어 쪽당 수십 초 걸립니다. 읽은 내용은 다음 단계에서 꼭 확인하세요.</span></label>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="submit" class="btn" id="readBtn">계획서 읽기</button>
+          <button type="button" class="btn ghost" id="blankBtn">직접 입력</button>
+        </div>
+        <div id="readStatus"></div>
+      </form>
+
+      <section class="card bf-section" id="editCard" hidden>
+        <h2>② 작업계획서 내용 확인</h2>
+        <div class="bf-plans" id="planTabs" role="group" aria-label="계획서 선택"></div>
+        <form id="planForm">
+          <div class="field-row">
+            <label class="field">관리번호<input name="no" maxlength="100"></label>
+            <label class="field">작업일시<input name="date" maxlength="100"></label>
+          </div>
+          <div class="field-row">
+            <label class="field">작업장소<input name="site" maxlength="200"></label>
+            <label class="field">관리감독자<input name="supervisor" maxlength="100"></label>
+          </div>
+          <label class="field">작업명 (한 줄에 하나)<textarea name="tasks" rows="4" maxlength="3000"></textarea></label>
+          <div class="field-row">
+            <label class="field">작업량<input name="amount" maxlength="300"></label>
+            <label class="field">작업인원<input name="workers" maxlength="300"></label>
+          </div>
+          <label class="field">작업순서 (한 줄에 하나)<textarea name="steps" rows="4" maxlength="4000"></textarea></label>
+          <label class="field">작업방법 (한 줄에 하나)<textarea name="methods" rows="3" maxlength="4000"></textarea></label>
+          <label class="field">계획서의 위험요인 → 안전조치 (한 줄에 "구분 | 위험요인 | 안전조치")<textarea name="hazards" rows="5" maxlength="6000"></textarea></label>
+          <label class="field">위험성 평가 코드<input name="risk_text" maxlength="500" placeholder="예: 공통-1,2,3,4,5,8,10,11 사무-1,3 건축-1,3">
+            <span class="hint">계획서 '그 밖의 안전조치'의 위험성 평가 칸. 숫자를 원본과 꼭 대조하세요.</span>
+            <span class="bf-codes" id="codeChips"></span></label>
+          <label class="field">작업안전수칙 (쉼표로 구분)<input name="rules" maxlength="500"></label>
+          <label class="field">확인 및 전달사항<input name="notes" maxlength="500"></label>
+          <button type="submit" class="btn" id="reviewBtn">검토하고 교육자료 만들기</button>
+          <div id="reviewStatus"></div>
+        </form>
+      </section>
+
+      <section id="result"></section>
+    </div>
+  </main>
+</div>
+<script src="/static/common.js"></script>
+<script src="/static/briefing.js"></script>
+</body>
+</html>

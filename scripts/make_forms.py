@@ -1,4 +1,4 @@
-"""가상 한국철도공사 문서 양식 6종(공문서 모양)과 기본 양식 app/templates/report_template.docx(Data/raw/synthetic/forms/*.docx + 미리보기 .md)을 만든다.
+"""가상 한국철도공사 문서 양식 7종(공문서 모양)과 기본 양식 app/templates/report_template.docx(Data/raw/synthetic/forms/*.docx + 미리보기 .md)을 만든다.
 
 자리표시자 {{제목}} {{보고일시}} {{본문}}과 본문 양식 칸 이름({{작업 일시}} 등, prompts.FORMS 골격의 "- 이름:")은 app.generation.report.fill_template 규칙을 따른다
 ({{본문}}은 단독 문단 하나, 각 자리표시자는 run 하나 안에).
@@ -237,6 +237,20 @@ def f06():
     finish(doc, "F06_실정보고서")
 
 
+def f07():
+    doc = new_doc()
+    approval(doc, ["작성", "관리감독자", "사업소장"])
+    title(doc, "아침 안전교육 브리핑")
+    table(doc, [
+        ["관리번호", "{{관리번호}}", "교육일시", "{{보고일시}}"], ["작업장소", "{{작업장소}}", "관리감독자", "{{관리감독자}}"],
+        ["작업명", "{{제목}}"],
+    ])
+    doc.add_paragraph("{{본문}}")  # 검토 결과(app.briefing.outputs.briefing_markdown)가 들어간다
+    heading(doc, "교육 확인")
+    table(doc, [["교육자", "(서명)", "교육 인원", "명"]])
+    finish(doc, "F07_안전교육브리핑")
+
+
 def default():
     """양식 코드가 없는 보고서(F00 검토보고서 등)나 자료실 양식이 없을 때 쓰는 기본 양식."""
     doc = new_doc()
@@ -251,6 +265,6 @@ def default():
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
-    for make in (f01, f02, f03, f04, f05, f06, default):
+    for make in (f01, f02, f03, f04, f05, f06, f07, default):
         make()
-    print(f"양식 6종 → {OUT}, 기본 양식 → {TEMPLATE}")
+    print(f"양식 7종 → {OUT}, 기본 양식 → {TEMPLATE}")

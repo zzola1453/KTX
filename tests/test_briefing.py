@@ -1,0 +1,171 @@
+"""아침 안전교육 브리핑. 코레일 실자료 없이 테스트 안에서 만든 작은 hwpx와 가짜 LLM으로 돈다."""
+
+import json
+import zipfile
+
+import pytest
+
+from app.briefing.plan_reader import merge_pages, page_to_partial
+from app.briefing.review import build_briefing, ppe_from, tools_from
+from app.briefing.risk_table import RiskCard, RiskItem, parse_codes, parse_risk_hwpx, split_hazard_info
+from app.schemas import WorkPlan
+
+NS = 'xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph"'
+
+
+def _cell(col, row, *lines):
+    paras = "".join(f"<hp:p><hp:run><hp:t>{t}</hp:t></hp:run></hp:p>" for t in lines)
+    return f'<hp:tc><hp:subList>{paras}</hp:subList><hp:cellAddr colAddr="{col}" rowAddr="{row}"/></hp:tc>'
+
+
+def _table(name, code, content, items):
+    cells = [_cell(0, 0, "작업(공정)명"), _cell(1, 0, name, code), _cell(0, 2, "작업내용"), _cell(1, 2, content)]
+    for r, (hazard, measures) in enumerate(items, start=5):
+        cells += [_cell(0, r, hazard), _cell(2, r, *measures)]
+    return f"<hp:tbl><hp:tr>{''.join(cells)}</hp:tr></hp:tbl>"
+
+
+@pytest.fixture
+def hwpx(tmp_path):
+    p = tmp_path / "risk.hwpx"
+    sec0 = f"<hs:sec {NS} xmlns:hs='x'>" + _table("바닥작업", "건축-1", "바닥작업", [
+        ("장판지 절단 중 칼에 손가락 부상(베임)", ["- 안전보호구(베임방지장갑,", "보안경, 마스크) 착용 철저", "- 안전수칙준수"]),
+    ]) + _table("고소장비-사다리작업", "공통-5", "사다리 작업", [
+        ("사다리 상단부 사용으로 넘어짐(떨어짐)", ["2인1조 작업", "안전모 착용"]),
+    ]) + "</hs:sec>"
+    sec1 = f"<hs:sec {NS} xmlns:hs='x'>" + _table("바닥작업", "건축-1", "바닥작업", [
+        ("바닥 철거 시 파편에 의한 사고(부딪힘)", ["- 보안경 착용"]),
+    ]) + "</hs:sec>"
+    with zipfile.ZipFile(p, "w") as z:
+        z.writestr("Contents/section0.xml", sec0)
+        z.writestr("Contents/section1.xml", sec1)
+    return p
+
+
+def test_parse_codes():
+    assert parse_codes("위험성 평가 : 공통-1,2,3 사무-1,3 건축-1,3") == ["공통-1", "공통-2", "공통-3", "사무-1", "사무-3", "건축-1", "건축-3"]
+    # OCR이 쉼표를 마침표로 읽어도, 중복은 한 번만
+    assert parse_codes("설비-1.3.10,14  공통-1, 공통-1") == ["설비-1", "설비-3", "설비-10", "설비-14", "공통-1"]
+    assert parse_codes("") == []
+
+
+def test_parse_risk_hwpx_merges_repeated_code(hwpx):
+    t = parse_risk_hwpx(hwpx)
+    assert set(t) == {"건축-1", "공통-5"}
+    c = t["건축-1"]
+    assert c.name == "바닥작업" and len(c.items) == 2  # 두 쪽에 걸친 표를 합침
+    assert c.items[0].hazard == "장판지 절단 중 칼에 손가락 부상" and c.items[0].accident == "베임"
+    # '-' 항목이 있는 칸은 '-' 없는 줄을 앞 항목에 잇는다
+    assert c.items[0].measures == ["안전보호구(베임방지장갑, 보안경, 마스크) 착용 철저", "안전수칙준수"]
+    # '-'가 없는 칸은 줄마다 한 항목
+    assert t["공통-5"].items[0].measures == ["2인1조 작업", "안전모 착용"]
+
+
+def test_split_hazard_info():
+    paras = ["작업(공정)명", "코드번호", "바닥작업", "건축-1", "○ 작업표준, 작업절차에 관한 정보", "- 수공구 작업수칙(시설-52)",
+             "작업(공정)명", "코드번호", "미장작업", "건축-2", "수공구(미장도구)"]
+    info = split_hazard_info(paras)
+    assert set(info) == {"건축-1", "건축-2"} and "시설-52" in info["건축-1"]
+
+
+def test_tools_and_ppe():
+    info = "수공구(스크래퍼, 헤라,망치,정)\n사다리 상태 확인 및 하부 미끄럼 방지부 확인\n공기구-드릴\n* 그라인더: Dewalt(DCG-405)\n○ 작업표준\n- 드릴 작업수칙"
+    assert tools_from(info) == ["수공구(스크래퍼, 헤라,망치,정)", "그라인더: Dewalt(DCG-405)"]
+    assert ppe_from(["베임방지장갑, 보안경 착용", "송기마스크 착용"]) == ["보안경", "송기마스크", "베임방지장갑"]
+
+
+def test_continuation_page_ignores_invented_header():
+    # 계속 쪽(첫 쪽 아님)에 모델이 앞 건 관리번호·작업명을 지어내 넣어도 새 건으로 나누지 않고 위험성평가만 받는다
+    p1 = page_to_partial({"no": "B-02호", "tasks": ["화장실 수선"], "risk_text": ""})
+    p2 = page_to_partial({"no": "A-01호", "tasks": ["철거작업"], "risk_text": "위험성 평가 : 설비-1,3\n작업안전수칙 : 설비원수칙, 정리정돈수칙"})
+    plans = merge_pages([(1, p1, True), (2, p2, False)])
+    assert len(plans) == 1 and plans[0].no == "B-02호" and plans[0].tasks == ["화장실 수선"]
+    assert plans[0].risk_codes == ["설비-1", "설비-3"] and plans[0].rules == ["설비원수칙", "정리정돈수칙"]
+
+
+def test_page_merge_by_management_no():
+    p1 = page_to_partial({"no": "A-01호", "tasks": ["바닥 보수"], "steps": ["재료준비"], "risk_text": "", "hazards": []})
+    p2 = page_to_partial({"no": "", "tasks": [], "hazards": [{"phase": "작업 중", "hazard": "넘어짐", "measure": "정리"}],
+                          "risk_text": "위험성 평가 : 공통-1,2 건축-1"})
+    p3 = page_to_partial({"no": "A-02호", "tasks": ["배관 수선"], "risk_text": "설비-1"})
+    plans = merge_pages([(1, p1), (2, p2), (3, p3)])
+    assert [p.no for p in plans] == ["A-01호", "A-02호"]
+    assert plans[0].pages == [1, 2] and plans[0].risk_codes == ["공통-1", "공통-2", "건축-1"]
+    assert plans[0].hazards[0].hazard == "넘어짐" and plans[1].risk_codes == ["설비-1"]
+
+
+class FakeLLM:
+    def __init__(self, review: dict | None, script: dict | None = None):
+        self.review, self.script, self.calls = review, script, []
+
+    def chat(self, messages, format=None):
+        self.calls.append(messages)
+        data = self.review if "checkpoints" in json.dumps(format) else self.script
+        if data is None:
+            raise RuntimeError("LLM 꺼짐")
+        return json.dumps(data, ensure_ascii=False)
+
+
+def _table_obj():
+    return {
+        "건축-1": RiskCard("건축-1", "바닥작업", "바닥작업", [RiskItem("장판지 절단 중 부상", "베임", ["베임방지장갑 착용"])]),
+        "공통-1": RiskCard("공통-1", "작업장 내 이동(도보)", "이동", [RiskItem("미끄러짐", "넘어짐", ["바닥 확인"])]),
+        "공통-5": RiskCard("공통-5", "고소장비-사다리작업", "사다리", [RiskItem("상단부 사용", "떨어짐", ["2인1조", "안전모 착용"])]),
+    }
+
+
+def _plan():
+    return WorkPlan(site="부산역", tasks=["직원식당 바닥 보수"], risk_codes=["공통-1", "건축-1", "건축-1", "건축-99"])
+
+
+def test_build_briefing_filters_llm_output():
+    llm = FakeLLM(
+        {"step_review": ["보양 단계 없음"], "safety_review": [], "suggest_codes": ["공통-5", "건축-1", "없는-1"],
+         "checkpoints": [
+             {"title": "베임 주의", "detail": "베임방지장갑 착용", "code": "건축-1", "task": "바닥"},
+             {"title": "사다리 2인1조", "detail": "상단부 금지", "code": "공통-5"},
+             {"title": "지어낸 근거", "detail": "x", "code": "건축-99"},
+         ]},
+        {"opening": "안녕하십니까.", "points": ["첫째 베임.", "둘째 사다리."], "closing": "안전하지 않으면 작업하지 않는다."},
+    )
+    r = build_briefing(llm, _plan(), _table_obj())
+    assert r.plan.risk_codes == ["공통-1", "건축-1", "건축-99"]  # 중복 제거
+    assert r.unknown_codes == ["건축-99"]
+    assert [c.code for c in r.codes if c.suggested] == ["공통-5"]  # 이미 있는 코드·없는 코드는 권고에서 뺌
+    assert [c.code for c in r.checkpoints] == ["건축-1", "공통-5"]  # 표에 없는 근거는 버림
+    assert r.script_parts == ["안녕하십니까.", "첫째 베임.", "둘째 사다리.", "안전하지 않으면 작업하지 않는다."]
+    assert "베임방지장갑" in r.ppe and "안전모" in r.ppe
+
+
+def test_build_briefing_fail_open():
+    r = build_briefing(FakeLLM(None, None), _plan(), _table_obj())
+    # LLM이 실패해도 작업 코드(건축)를 앞에 둔 체크포인트와 기본 대본이 나온다
+    assert r.checkpoints[0].code == "건축-1"
+    assert len(r.script_parts) == len(r.checkpoints) + 2 and r.script_parts[1].startswith("1번째")
+
+
+def test_slides_match_script(tmp_path, monkeypatch):
+    from app.briefing import outputs
+
+    llm = FakeLLM({"step_review": [], "safety_review": [], "suggest_codes": [], "checkpoints": [
+        {"title": "베임 주의", "detail": "장갑", "code": "건축-1"}]}, {"opening": "인사", "points": ["하나"], "closing": "끝"})
+    r = build_briefing(llm, _plan(), _table_obj())
+    slides = outputs.slides_for(r)
+    assert [s["say"] for s in slides if not s["tag"].startswith("필수")] == ["인사", "하나", "끝"]
+    assert "장판지 절단 중 부상" in " ".join(slides[-2]["body"])  # 체크포인트 카드에 해당 코드 위험요인
+
+    monkeypatch.setattr(outputs, "root", lambda: tmp_path)
+    md = outputs.briefing_markdown(r)
+    assert "## 5. 위험성평가 세부" in md and "건축-99" in md
+    r.media = {}
+    outputs.save_result(r)
+    assert outputs.load_result(r.id).checkpoints[0].code == "건축-1"
+    assert outputs.load_result("../etc") is None
+
+
+def test_speakable_reads_numbers_and_symbols():
+    from app.briefing.tts import speakable
+
+    assert speakable("부산역(위생,배관) 2층, 2인 1조로 3명") == "부산역 이층, 이인 일조로 세 명"
+    assert speakable("1번째, 전원 off 후 작업; MCC판넬 (공통-5)") == "첫째, 전원 오프 후 작업. 엠씨씨판넬"
+    assert speakable("공통-11 기준 2m, 1 번출, 10시, 5번 반복") == "공통 십일번 기준 이미터, 일번출, 열 시, 다섯 번 반복"

@@ -178,3 +178,65 @@ class ReviewRequest(BaseModel):
     status: Literal["ok", "wrong", "unchecked"]
     note: str | None = Field(default=None, max_length=2000)
     user: str | None = Field(default=None, max_length=50)
+
+
+# ── 아침 안전교육 브리핑 (app/briefing) ──
+class PlanHazard(BaseModel):
+    phase: str = ""  # 작업 전 / 작업 중 / 작업 후
+    hazard: str = ""  # 위험요인
+    measure: str = ""  # 안전조치방법
+
+
+class WorkPlan(BaseModel):
+    """작업계획서 1건. OCR 초안을 사람이 화면에서 고친 뒤 검토에 넘긴다."""
+
+    no: str = ""  # 관리번호
+    site: str = ""  # 작업장소
+    supervisor: str = ""  # 관리감독자
+    tasks: list[str] = Field(default_factory=list)  # 작업명(내용)
+    amount: str = ""  # 작업량
+    date: str = ""  # 작업일시
+    workers: str = ""  # 작업인원 요약
+    steps: list[str] = Field(default_factory=list)  # 작업순서
+    methods: list[str] = Field(default_factory=list)  # 작업방법
+    hazards: list[PlanHazard] = Field(default_factory=list)  # 위험요인에 대한 안전조치
+    risk_text: str = ""  # '위험성 평가 : 공통-1,2 …' 원문
+    risk_codes: list[str] = Field(default_factory=list)
+    rules: list[str] = Field(default_factory=list)  # 작업안전수칙
+    notes: str = ""  # 확인 및 전달사항
+    pages: list[int] = Field(default_factory=list)  # 원본 PDF 쪽 (1-based)
+
+
+class BriefingRequest(BaseModel):
+    plan: WorkPlan
+
+
+class Checkpoint(BaseModel):
+    title: str  # 한 줄 요약 (예: "사다리는 2인 1조, 최상단 사용 금지")
+    detail: str  # 구체 주의사항
+    code: str  # 근거 위험성평가 코드
+    task: str = ""  # 해당 작업명
+
+
+class CodeCard(BaseModel):
+    code: str
+    name: str
+    content: str = ""
+    items: list[dict] = Field(default_factory=list)  # {hazard, accident, measures[]}
+    chemicals: list[str] = Field(default_factory=list)  # 위험정보의 MSDS·제품명 줄
+    rules: list[str] = Field(default_factory=list)  # 위험정보의 작업표준·작업수칙 줄
+    suggested: bool = False  # 계획서엔 없고 검토에서 추가 권고한 코드
+
+
+class BriefingResult(BaseModel):
+    id: str
+    plan: WorkPlan
+    codes: list[CodeCard]
+    unknown_codes: list[str] = Field(default_factory=list)  # 위험성평가표에 없는 코드
+    step_review: list[str] = Field(default_factory=list)  # 작업순서·방법 검토 의견
+    safety_review: list[str] = Field(default_factory=list)  # 안전조치 검토 의견
+    ppe: list[str] = Field(default_factory=list)  # 필수 보호구
+    tools: list[str] = Field(default_factory=list)  # 공구·자재
+    checkpoints: list[Checkpoint] = Field(default_factory=list)
+    script_parts: list[str] = Field(default_factory=list)  # 낭독 대본 [인사, 체크포인트별…, 마무리] — 영상 슬라이드와 1:1
+    media: dict = Field(default_factory=dict)  # {status: pending|done|error, docx, wav, mp4, error}

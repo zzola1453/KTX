@@ -33,6 +33,7 @@ from app.schemas import (
     LibraryItem,
     ReviewRequest,
     ScenarioSummary,
+    BriefingRequest,
 )
 from app.services import estimate, library, logs, media, training
 
@@ -112,6 +113,11 @@ def training_page() -> FileResponse:
 @app.get("/estimate", include_in_schema=False)
 def estimate_page() -> FileResponse:
     return _page("estimate.html")
+
+
+@app.get("/briefing", include_in_schema=False)
+def briefing_page() -> FileResponse:
+    return _page("briefing.html")
 
 
 @app.get("/health")
@@ -433,3 +439,87 @@ def estimate_agent(rid: str) -> EventSourceResponse:
 @app.get("/estimate/trends")
 def estimate_trends(vendor: str | None = Query(None, max_length=100)) -> list[dict]:
     return estimate.trends(vendor)
+
+
+# ── 아침 안전교육 브리핑 (app/briefing) ──
+BRIEFING_TYPES = {".pdf", ".png", ".jpg", ".jpeg", ".hwpx", ".hwp", ".txt"}
+_briefing_llm = None
+
+
+def briefing_llm():
+    """브리핑은 검색 색인이 필요 없어 ChatService(Qdrant·BM25)와 따로 LLM만 만든다."""
+    global _briefing_llm
+    if _briefing_llm is None:
+        from app.generation.llm import LLM
+
+        _briefing_llm = LLM(model=get_settings().briefing_llm_model)
+    return _briefing_llm
+
+
+@app.get("/briefing/codes")
+def briefing_codes() -> list[dict]:
+    """위험성평가표 코드 목록 (화면의 코드 편집 도움말)."""
+    from app.briefing.risk_table import risk_table
+
+    return [{"code": c.code, "name": c.name} for c in risk_table().values()]
+
+
+@app.post("/briefing/read")
+async def briefing_read(file: UploadFile = File(...)) -> dict:
+    """작업계획서 파일 → 계획서 초안 목록. 스캔 PDF·사진은 비전 모델 OCR이라 쪽당 수십 초 걸린다."""
+    from app.briefing import plan_reader
+
+    name, data = await _read_upload(file, BRIEFING_TYPES)
+    llm = briefing_llm()
+    try:
+        plans = await run_in_threadpool(plan_reader.read_file, name, data, llm.client, llm)
+    except Exception as e:  # noqa: BLE001
+        log.exception("작업계획서 읽기 실패")
+        raise HTTPException(502, f"작업계획서를 읽지 못했습니다(비전 모델 {get_settings().briefing_vlm_model} 설치 확인): {e}") from e
+    return {"file": name, "plans": [p.model_dump() for p in plans]}
+
+
+@app.post("/briefing/review")
+async def briefing_review(req: BriefingRequest) -> dict:
+    """고친 계획서 → 검토·체크포인트·대본 + docx. 음성·영상은 백그라운드로 만들고 media.status로 알린다."""
+    from app.briefing import outputs
+    from app.briefing.review import build_briefing
+    from app.briefing.risk_table import parse_codes, risk_table
+
+    table = risk_table()
+    if not table:
+        raise HTTPException(503, "위험성평가표가 없습니다. Data/코레일 자료/에 위험성평가표(.hwpx)를 넣어 주세요.")
+    plan = req.plan
+    if plan.risk_text and not plan.risk_codes:
+        plan.risk_codes = parse_codes(plan.risk_text)
+    res = await run_in_threadpool(build_briefing, briefing_llm(), plan, table)
+    return outputs.result_json(await run_in_threadpool(outputs.publish, res))
+
+
+@app.get("/briefing/{bid}/status")
+def briefing_status(bid: str) -> dict:
+    from app.briefing import outputs
+
+    if (r := outputs.load_result(bid)) is None:
+        raise HTTPException(404, "브리핑이 없습니다.")
+    return r.media
+
+
+@app.get("/briefing/{bid}/{ext}")
+def briefing_file(bid: str, ext: Literal["docx", "wav", "mp4"]) -> FileResponse:
+    from app.briefing import outputs
+
+    if (p := outputs.file_path(bid, ext)) is None:
+        raise HTTPException(404, "파일이 없습니다(아직 만드는 중일 수 있습니다).")
+    return FileResponse(p, filename=p.name)
+
+
+@app.get("/briefing/{bid}/card/{n}")
+def briefing_card(bid: str, n: int) -> FileResponse:
+    from app.briefing import outputs
+
+    d = outputs.bdir(bid)
+    p = d / f"card{n:02d}.png" if d and 0 <= n < 100 else None
+    if not p or not p.exists():
+        raise HTTPException(404, "카드가 없습니다.")
+    return FileResponse(p)

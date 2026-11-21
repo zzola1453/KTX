@@ -79,6 +79,14 @@ pytest tests/test_chunker.py::test_이름          # 단일 테스트
 - **임의 생성(가상) 자료**: `Data/raw/synthetic/`(매뉴얼 M01~M07 .md, 고장코드·고장이력·용어집 CSV, 훈련 시나리오, 양식 F01~F05, 그림). 명세 `Context/synthetic_spec.md`, 그림 프롬프트 `Context/image_prompts.md`, 기능 계약 `Context/feature_contract.md`. 실데이터가 오면 폴더를 지우고 재색인.
 - **일반 자료**: 이름을 모르는 표(CSV·XLSX)는 `load_any_table`(첫 열 값이 같은 행끼리 한 청크), docx·txt는 `load_docx`/`load_text` → `chunk_pages`(번호 제목 없으면 1000자씩). 보고서 요청에 사고 어휘 없이 요약·검토를 청하면 `F00` 검토보고서(`GENERAL_REPORT_PROMPT`, `ground_report`·매뉴얼 원문 첨부 생략).
 - **견적 검토**: `pumsem_<연도>.csv`(long format: 공종 × 노무/재료/경비 항목) + `wages_<연도>.csv` + `materials_<연도>.csv`, 최신 연도 자동. 공구손료는 노무비의 3%(`TOOL_RATE`). 결과·이력은 `Data/using/estimates/`. 실정보고서 양식 `F06`(`scripts/make_forms.py`).
+- **아침 안전교육 브리핑**(`app/briefing/`, `/briefing`, 부산건축사업소 요청): 작업계획서에 번호로만 적힌 위험성평가(`공통-1,2 건축-1`)를 펼쳐 검토·체크포인트·낭독 대본·docx(F07)·음성·슬라이드 영상을 만든다.
+  - 자료: `Data/코레일 자료/`(git 미추적, 개인 연락처 포함). `6. 위험성평가표.hwpx`(코드 56개, 같은 코드가 여러 표로 이어지면 합침) + `5. 안전보건상 위험정보.hwp`(코드별 공정·장비·MSDS 제품명·작업수칙, `hwp_text.py`가 olefile로 읽음). `risk_table.json`에 캐시.
+  - 계획서는 스캔 PDF라 `plan_reader`가 쪽마다 VLM(`VLM_MODEL`)으로 읽고 관리번호로 건을 나눈다. 결과는 초안 — 화면에서 사람이 고친 뒤 검토.
+  - `review.build_briefing`: 코드 펼치기·보호구·공구는 결정적, LLM은 검토 의견·권고 코드(코드 enum)·체크포인트(근거 코드 필수, 표에 없는 코드는 버림)·대본. LLM 실패 시 코드별 첫 위험요인으로 fail-open.
+  - 음성은 Windows 내장 'Microsoft Heami'(pyttsx3, `TTS_ENGINE`), 영상은 Pillow 카드 + `imageio-ffmpeg`. 대본 `script_parts`와 슬라이드가 1:1. `pip install -e ".[briefing]"`.
+  - 모델은 `BRIEFING_VLM_MODEL`·`BRIEFING_LLM_MODEL`(기본 둘 다 qwen3.5:9b, 채팅 모델과 별개). 평가 `python scripts/eval_briefing.py --ocr --review`(정답 `Data/코레일 자료/briefing_gold.json`, 계획서 10건): qwen3.5:9b OCR 코드·관리번호 일치 10/10(3회 반복 모두), 쪽당 약 10초 / 검토 중앙 12.8초. gemma4:12b OCR 5/10, gemma3:4b 0/10, qwen2.5:14b 검토 20.7초에 무관한 코드 권고.
+  - OCR 쪽마다 `header`(첫 쪽 여부)를 받는다. 계속 쪽에서 모델이 앞 건 관리번호를 지어내 계획서가 잘못 나뉘던 문제 때문 — 계속 쪽은 위험요인·위험성평가·수칙·전달사항만 합친다.
+  - 원본 위험성평가표 일부 코드(예: 공통-5)는 위험요인과 대책 칸이 원본에서 어긋나 있다(파서 문제 아님).
 - **에러코드**: 질문의 코드가 `error_codes.csv`에 있으면 LLM 없이 표 행 + manual_ref 섹션으로 답한다(`chat.error_code_answer`). 고장 이력(`repair_report`)·용어집(`glossary`)은 일반 검색에서 빠지고 `search_cases`/`glossary()`로만 쓴다.
 - **평가**: `eval/qa_golden.jsonl`·`qa_confusion.jsonl`은 PDF 섹션 번호만 정답으로 본다. 가상 매뉴얼이 같은 주제(화재·정전·승강장)를 다뤄 수치가 낮게 나온다(hybrid hit@1 0.867, 혼동 0.786). 가상 자료는 `python scripts/eval.py --set synthetic`(`eval/qa_synthetic.jsonl`, 정답 형식 "M01 2.1" — 같은 문서의 그 절·하위 절이면 정답): hybrid hit@1 0.968, 키워드 재현율 0.893.
 
