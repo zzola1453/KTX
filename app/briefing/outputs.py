@@ -10,6 +10,7 @@ import re
 import threading
 from pathlib import Path
 
+from app.briefing import illust
 from app.config import get_settings
 from app.generation.prompts import now_label
 from app.generation.report import _purge_old, fill_template, template_for
@@ -119,7 +120,7 @@ def slides_for(r: BriefingResult) -> list[dict]:
         items = [i for i in (card.items if card else []) if i["measures"] and i["hazard"] not in c.title]  # 제목에 쓴 위험요인은 빼고
         extra = [f"{i['hazard']} → {', '.join(i['measures'][:2])}" for i in items[:3]]
         slides.append({"tag": f"체크포인트 {n} · {c.code} {card.name if card else ''}".rstrip(), "title": c.title,
-                       "body": [c.detail, *extra], "say": say})
+                       "body": [c.detail, *extra], "say": say, "image": illust.image_for(c.code)})
     slides.append({"tag": "마무리", "title": "안전하지 않으면 작업하지 않는다", "body": ["보호구 착용 상호 확인", "이상 발견 시 즉시 작업 중지·보고"],
                    "say": closing or "안전하지 않으면 작업하지 않는다. 오늘도 안전하게 작업합시다.", "warn": True})
     return slides
@@ -133,7 +134,7 @@ def make_media(r: BriefingResult) -> dict:
     slides = slides_for(r)
     clips = []
     for i, s in enumerate(slides):
-        png = video.card(d / f"card{i:02d}.png", s["tag"], s["title"], s["body"], warn=s.get("warn", False))
+        png = video.card(d / f"card{i:02d}.png", s["tag"], s["title"], s["body"], warn=s.get("warn", False), image=s.get("image"))
         wav = tts.synthesize(s["say"], d / f"_say{i:02d}.wav")
         clips.append((png, wav, tts.wav_seconds(wav)))
     tts.concat_wavs([w for _, w, _ in clips], d / FILES["wav"])

@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>삽화 고르기 · 코레일챗</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23005bac'/%3E%3Ctext x='16' y='21' font-family='sans-serif' font-size='14' font-weight='700' fill='white' text-anchor='middle'%3Eko%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/style.css">
+  <style>
+    .il-bar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; font-size: 14px; color: var(--muted); }
+    .il-code { padding: 14px 0; border-top: 1px solid var(--border); }
+    .il-code h2 { font-size: 16px; margin: 0 0 8px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .il-badge { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--warn-bg); color: var(--warn-ink); font-weight: 600; }
+    .il-badge.ok { background: var(--brand); color: var(--brand-ink); }
+    .il-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
+    .il-pick { position: relative; padding: 0; border: 3px solid transparent; border-radius: 10px; background: none; cursor: pointer; overflow: hidden; }
+    .il-pick img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; }
+    .il-pick[aria-pressed="true"] { border-color: var(--brand); }
+    .il-pick[aria-pressed="true"]::after { content: "선택됨"; position: absolute; top: 6px; left: 6px; background: var(--brand); color: var(--brand-ink); font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
+    .il-pick:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+  </style>
+</head>
+<body>
+<div class="page">
+  <header class="page-head">
+    <a class="brand" href="/" aria-label="코레일챗 홈"><span class="logo">ko</span><span class="brand-text"><strong>코레일챗</strong><small>ko-chat</small></span></a>
+    <nav class="page-nav" aria-label="페이지">
+      <a href="/">채팅</a><a href="/library">자료실</a><a href="/training">훈련</a><a href="/briefing" aria-current="page">안전교육</a><a href="/estimate">견적 검토</a><a href="/admin">통계</a>
+    </nav>
+    <button class="icon-btn" id="themeToggle" aria-label="화면 테마 전환" title="테마 전환"><svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
+  </header>
+  <main class="page-body">
+    <div class="wrap">
+      <h1>브리핑 삽화 고르기</h1>
+      <p class="lead">위험성평가 코드마다 로컬 이미지 모델이 만든 후보 중 하나를 고르면, 그 코드가 체크포인트에 나올 때 영상 카드에 붙습니다. 안전 자세가 틀린 그림(안전대 없이 고소작업, 장갑 낀 채 드릴 등)은 고르지 마세요. 다시 누르면 선택이 풀립니다.</p>
+      <div class="il-bar"><span id="summary"></span><label><input type="checkbox" id="onlyTodo"> 아직 안 고른 코드만</label></div>
+      <section class="card" id="list"><p class="hint">불러오는 중…</p></section>
+    </div>
+  </main>
+</div>
+<script src="/static/common.js"></script>
+<script>
+let rows = [];
+
+function render() {
+  const todo = $("#onlyTodo").checked;
+  const shown = rows.filter((r) => r.candidates.length && (!todo || !r.chosen));
+  const done = rows.filter((r) => r.chosen).length;
+  $("#summary").textContent = `${rows.length}개 코드 중 ${done}개 고름`;
+  if (!rows.length) {
+    $("#list").innerHTML = `<p class="hint">후보 그림이 없습니다. 이미지 전용 환경에서 <code>.venv-img\\Scripts\\python scripts\\make_illustrations.py</code>를 먼저 실행하세요.</p>`;
+    return;
+  }
+  $("#list").innerHTML = shown.map((r) => `
+    <div class="il-code" data-code="${esc(r.code)}">
+      <h2>${esc(r.code)} ${esc(r.name)} <span class="il-badge ${r.chosen ? "ok" : ""}">${r.chosen ? "고름" : "미선택"}</span></h2>
+      <div class="il-grid">${r.candidates.map((n) => `
+        <button type="button" class="il-pick" data-n="${n}" aria-pressed="${r.picked === n}" aria-label="${esc(r.code)} 후보 ${n}">
+          <img src="/briefing/illust/cand/${encodeURIComponent(r.code)}/${n}" alt="" loading="lazy">
+        </button>`).join("")}</div>
+    </div>`).join("") || `<p class="hint">모두 골랐습니다.</p>`;
+}
+
+async function load() {
+  rows = await (await fetch("/briefing/illust/list")).json();
+  rows.forEach((r) => (r.picked = null));
+  render();
+}
+
+$("#list").addEventListener("click", async (e) => {
+  const btn = e.target.closest(".il-pick");
+  if (!btn) return;
+  const code = btn.closest(".il-code").dataset.code;
+  const row = rows.find((r) => r.code === code);
+  const n = Number(btn.dataset.n);
+  const unpick = row.picked === n;
+  const res = await fetch("/briefing/illust/choose", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code, n: unpick ? 0 : n }),
+  });
+  if (!res.ok) { alert("저장하지 못했습니다."); return; }
+  row.picked = unpick ? null : n;
+  row.chosen = !unpick;
+  render();
+});
+$("#onlyTodo").addEventListener("change", render);
+load();
+</script>
+</body>
+</html>

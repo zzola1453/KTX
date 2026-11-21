@@ -47,22 +47,34 @@ def wrap(draw, text: str, font, width: int) -> list[str]:
     return lines
 
 
-def card(path: Path, tag: str, title: str, body: list[str], footer: str = MOTTO, warn: bool = False) -> Path:
-    """tag: 왼쪽 위 작은 표시(예: '체크포인트 1 · 공통-5'), title: 큰 글자, body: 글머리 줄들."""
+IMG_SIZE = 460  # 삽화 한 변 (오른쪽에 둔다)
+
+
+def card(path: Path, tag: str, title: str, body: list[str], footer: str = MOTTO, warn: bool = False,
+         image: Path | None = None) -> Path:
+    """tag: 왼쪽 위 작은 표시(예: '체크포인트 1 · 공통-5'), title: 큰 글자, body: 글머리 줄들, image: 오른쪽 삽화(app/briefing/illust)."""
     from PIL import Image, ImageDraw
 
     img = Image.new("RGB", (W, H), WARN_BG if warn else WHITE)
     d = ImageDraw.Draw(img)
     d.rectangle([0, 0, W, 96], fill=NAVY)
     d.text((48, 30), tag, font=_font(30, True), fill=WHITE)
+    text_w = W - 96
+    if image and Path(image).exists():
+        pic = Image.open(image).convert("RGB")
+        pic.thumbnail((IMG_SIZE, IMG_SIZE))
+        x0, y0 = W - 40 - pic.width, 96 + (H - 96 - 64 - pic.height) // 2
+        img.paste(pic, (x0, y0))
+        d.rectangle([x0 - 1, y0 - 1, x0 + pic.width, y0 + pic.height], outline="#D0D5DD", width=2)
+        text_w = x0 - 48 - 32
     y = 130
-    for line in wrap(d, title, _font(52, True), W - 96)[:3]:
+    for line in wrap(d, title, _font(52, True), text_w)[:3]:
         d.text((48, y), line, font=_font(52, True), fill=ACCENT if warn else INK)
         y += 68
     y += 16
     f = _font(34)
     for item in body:
-        lines = wrap(d, item, f, W - 140)
+        lines = wrap(d, item, f, text_w - 44)
         if y + 46 * len(lines) > H - 90:
             break
         d.ellipse([52, y + 14, 66, y + 28], fill=NAVY)

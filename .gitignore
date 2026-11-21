@@ -15,3 +15,4 @@ Data/raw/uploads/
 # 코레일 실자료 (개인 연락처 포함, 외부 유출 금지)
 Data/코레일 자료/
 .venv-tts/
+.venv-img/

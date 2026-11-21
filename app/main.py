@@ -470,6 +470,63 @@ def briefing_llm():
     return _briefing_llm
 
 
+# ── 브리핑 삽화 고르기 (/briefing/{bid}/{ext}보다 먼저 등록해야 'illust'가 브리핑 id로 잡히지 않는다) ──
+@app.get("/briefing/illust", include_in_schema=False)
+def illust_page() -> FileResponse:
+    return _page("illust.html")
+
+
+@app.get("/briefing/illust/list")
+def illust_list() -> list[dict]:
+    """코드별 삽화 후보(scripts/make_illustrations.py가 만든 것)와 고른 그림 여부."""
+    from app.briefing import illust
+
+    names = {}
+    try:
+        from app.briefing.risk_table import risk_table
+
+        names = {c: v.name for c, v in risk_table().items()}
+    except Exception:  # noqa: BLE001 — 위험성평가표가 없어도 그림은 고를 수 있다
+        pass
+    return [{**row, "name": names.get(row["code"], "")} for row in illust.listing()]
+
+
+@app.get("/briefing/illust/cand/{code}/{n}")
+def illust_candidate(code: str, n: int) -> FileResponse:
+    from app.briefing import illust
+
+    if (p := illust.candidate_path(code, n)) is None:
+        raise HTTPException(404, "후보 그림이 없습니다.")
+    return FileResponse(p)
+
+
+@app.get("/briefing/illust/chosen/{code}")
+def illust_chosen(code: str) -> FileResponse:
+    from app.briefing import illust
+
+    if (p := illust.image_for(code)) is None:
+        raise HTTPException(404, "고른 그림이 없습니다.")
+    return FileResponse(p, headers={"Cache-Control": "no-cache"})
+
+
+@app.post("/briefing/illust/choose")
+def illust_choose(body: dict) -> dict:
+    """{code, n}: 후보 n번을 그 코드의 삽화로. n이 없거나 0이면 고른 그림을 뺀다."""
+    from app.briefing import illust
+
+    code, n = str(body.get("code", "")), int(body.get("n") or 0)
+    if not illust.CODE_RE.match(code):
+        raise HTTPException(400, "코드 형식이 아닙니다.")
+    if n <= 0:
+        illust.unchoose(code)
+        return {"code": code, "chosen": False}
+    try:
+        illust.choose(code, n)
+    except FileNotFoundError as e:
+        raise HTTPException(404, str(e)) from e
+    return {"code": code, "chosen": True}
+
+
 @app.get("/briefing/codes")
 def briefing_codes() -> list[dict]:
     """위험성평가표 코드 목록 (화면의 코드 편집 도움말)."""

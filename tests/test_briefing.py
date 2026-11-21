@@ -203,3 +203,31 @@ def test_tts_engine_falls_back_to_sapi(monkeypatch, tmp_path):
     monkeypatch.setattr(s, "tts_engine", "melo")
     monkeypatch.setattr(s, "tts_python", tmp_path / "없음" / "python.exe")
     assert tts.engine() == "sapi"  # 전용 환경이 없는 서버에서도 음성 자료는 나온다
+
+
+def test_illust_choose_and_card_image(tmp_path, monkeypatch):
+    pytest.importorskip("PIL")
+    from PIL import Image
+
+    from app.briefing import illust, video
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "using_dir", tmp_path / "using")
+    monkeypatch.setattr(illust, "CHOSEN_DIR", tmp_path / "chosen")
+    cand = illust.candidates_dir() / "공통-5"
+    cand.mkdir(parents=True)
+    Image.new("RGB", (1024, 1024), "#88aacc").save(cand / "1.png")
+
+    assert illust.image_for("공통-5") is None
+    assert illust.listing() == [{"code": "공통-5", "candidates": [1], "chosen": False}]
+    assert illust.candidate_path("../../etc", 1) is None  # 경로 조작 방지
+    out = illust.choose("공통-5", 1)
+    assert out.suffix == ".jpg" and Image.open(out).size == (illust.JPG_SIZE, illust.JPG_SIZE)
+    assert illust.image_for("공통-5") == str(out)
+
+    png = video.card(tmp_path / "c.png", "체크포인트 1 · 공통-5", "사다리는 2인 1조", ["최상단 사용 금지"], image=out)
+    img = Image.open(png)
+    assert img.size == (video.W, video.H)
+    assert img.getpixel((video.W - 40 - 10, video.H // 2))[:3] != (255, 255, 255)  # 오른쪽에 그림이 들어감
+    illust.unchoose("공통-5")
+    assert illust.image_for("공통-5") is None
