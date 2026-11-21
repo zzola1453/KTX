@@ -1,10 +1,14 @@
-"""음성 합성. 기본은 Windows 내장 음성(SAPI5, 'Microsoft Heami' 한국어) — 설치 없이 사내망 Windows 서버에서 돈다.
+"""음성 합성. 엔진은 wav 파일 하나를 쓰기만 하면 된다 (TTS_ENGINE).
 
-다른 엔진(로컬 신경망 TTS 등)은 synthesize()에 분기를 더하면 된다. 엔진은 wav 파일 하나를 쓰기만 하면 된다.
+- melo: MeloTTS 한국어(로컬 신경망, MIT). 의존성이 서버 환경과 맞지 않아 TTS 전용 환경(.venv-tts)의 파이썬으로
+  melo_worker.py를 띄워 두고 문장을 넘긴다. 전용 환경이 없으면 sapi로 넘어간다. 설치: scripts/setup_tts.ps1
+- sapi: Windows 내장 음성(SAPI5, 'Microsoft Heami') — 설치 없이 돌지만 억양이 기계적이다.
 """
 
+import json
 import logging
 import re
+import subprocess
 import threading
 import wave
 from pathlib import Path
@@ -15,15 +19,26 @@ log = logging.getLogger(__name__)
 _lock = threading.Lock()  # SAPI 엔진은 스레드 안전하지 않다
 
 
-def tts_available() -> bool:
+def _sapi_ok() -> bool:
+    try:
+        import pyttsx3  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+def engine() -> str:
+    """실제로 쓸 엔진. melo 전용 환경이 없으면 sapi."""
     s = get_settings()
-    if s.tts_engine == "sapi":
-        try:
-            import pyttsx3  # noqa: F401
-        except ImportError:
-            return False
-        return True
-    return False
+    if s.tts_engine == "melo" and s.tts_python.exists():
+        return "melo"
+    if s.tts_engine == "melo":
+        log.warning("MeloTTS 전용 환경이 없어 Windows 음성으로 대신합니다: %s", s.tts_python)
+    return "sapi"
+
+
+def tts_available() -> bool:
+    return engine() == "melo" or _sapi_ok()
 
 
 _SINO = "영일이삼사오육칠팔구"
@@ -113,13 +128,68 @@ def _sapi(text: str, out: Path) -> None:
             engine.stop()
 
 
+class _Melo:
+    """melo_worker.py 프로세스 하나를 띄워 두고 한 줄씩 주고받는다. 죽으면 다음 요청 때 다시 띄운다."""
+
+    def __init__(self):
+        self.proc: subprocess.Popen | None = None
+        self.lock = threading.Lock()
+
+    def _start(self) -> None:
+        s = get_settings()
+        worker = Path(__file__).with_name("melo_worker.py")
+        self.proc = subprocess.Popen(
+            [str(s.tts_python), str(worker), s.tts_device], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, text=True, encoding="utf-8", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        ready = self.proc.stdout.readline()
+        if '"ready"' not in ready:
+            self.close()
+            raise RuntimeError(f"MeloTTS 작업 프로세스 시작 실패: {ready.strip() or '응답 없음'}")
+
+    def say(self, text: str, out: Path) -> None:
+        with self.lock:
+            if self.proc is None or self.proc.poll() is not None:
+                self._start()
+            req = {"text": text, "out": str(out), "speed": get_settings().tts_speed}
+            try:
+                self.proc.stdin.write(json.dumps(req, ensure_ascii=False) + "\n")
+                self.proc.stdin.flush()
+                res = json.loads(self.proc.stdout.readline() or "{}")
+            except (OSError, ValueError) as e:
+                self.close()
+                raise RuntimeError(f"MeloTTS 작업 프로세스 오류: {e}") from e
+            if not res.get("ok"):
+                raise RuntimeError(f"MeloTTS 합성 실패: {res.get('error', '응답 없음')}")
+
+    def close(self) -> None:
+        if self.proc is not None:
+            self.proc.kill()
+            self.proc = None
+
+
+_melo = _Melo()
+
+
+def warm_up() -> None:
+    """서버 시작 때 모델을 미리 올려 첫 브리핑이 느리지 않게 (melo만 해당)."""
+    if engine() == "melo":
+        with _melo.lock:
+            if _melo.proc is None:
+                _melo._start()
+
+
 def synthesize(text: str, out: Path) -> Path:
     out.parent.mkdir(parents=True, exist_ok=True)
-    engine = get_settings().tts_engine
-    if engine == "sapi":
-        _sapi(speakable(text), out)
+    text = speakable(text)
+    if engine() == "melo":
+        try:
+            _melo.say(text, out)
+        except RuntimeError as e:  # 신경망 TTS가 실패해도 음성 자료는 나오게
+            log.warning("%s — Windows 음성으로 대신합니다", e)
+            _sapi(text, out)
     else:
-        raise ValueError(f"알 수 없는 TTS 엔진: {engine}")
+        _sapi(text, out)
     if not out.exists() or out.stat().st_size < 100:
         raise RuntimeError("음성 파일이 만들어지지 않았습니다")
     return out
@@ -130,8 +200,21 @@ def wav_seconds(path: Path) -> float:
         return w.getnframes() / float(w.getframerate())
 
 
+def _match_format(path: Path, params) -> Path:
+    with wave.open(str(path)) as w:
+        p = w.getparams()
+    if (p.framerate, p.sampwidth, p.nchannels) == (params.framerate, params.sampwidth, params.nchannels):
+        return path
+    from app.briefing.video import ffmpeg_exe
+
+    out = path.with_name(path.stem + "_fmt.wav")
+    subprocess.run([ffmpeg_exe(), "-y", "-loglevel", "error", "-i", str(path), "-ar", str(params.framerate),
+                    "-ac", str(params.nchannels), "-sample_fmt", "s16", str(out)], check=True)
+    return out
+
+
 def concat_wavs(parts: list[Path], out: Path, gap: float = 0.6) -> Path:
-    """같은 형식 wav들을 사이에 gap초 무음을 두고 이어 붙인다 (SAPI 출력은 모두 같은 형식)."""
+    """같은 형식 wav들을 사이에 gap초 무음을 두고 이어 붙인다. 형식이 다른 조각(melo 실패 후 sapi로 만든 것)은 맞춰서."""
     with wave.open(str(parts[0])) as w:
         params = w.getparams()
     silence = b"\x00" * int(params.framerate * gap) * params.sampwidth * params.nchannels

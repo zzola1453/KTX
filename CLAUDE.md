@@ -84,7 +84,8 @@ pytest tests/test_chunker.py::test_이름          # 단일 테스트
   - 계획서는 스캔 PDF라 `plan_reader`가 쪽마다 VLM(`VLM_MODEL`)으로 읽고 관리번호로 건을 나눈다. 결과는 초안 — 화면에서 사람이 고친 뒤 검토.
   - `review.build_briefing`: 코드 펼치기·보호구·공구는 결정적, LLM은 검토 의견·권고 코드(코드 enum)·체크포인트(근거 코드 필수, 표에 없는 코드는 버림)·대본. LLM 실패 시 코드별 첫 위험요인으로 fail-open.
     - `reattribute`: 모델이 내용은 맞고 근거 코드만 엉뚱하게 붙이는 일(사다리 주의사항에 설비-3)을 코드 이름·작업내용 단어 일치로 바로잡는다. 모델 코드가 문장과 전혀 안 맞고 다른 코드 이름이 **제목**에 나올 때만 바꾼다(본문 겹침만으로 바꾸면 '바닥'·'이동' 같은 우연한 겹침으로 오히려 틀림). 이름 단어는 형태소 분석을 거치지 않는다(kiwi가 '드릴'을 '드리다'로 읽음).
-  - 음성은 Windows 내장 'Microsoft Heami'(pyttsx3, `TTS_ENGINE`), 영상은 Pillow 카드 + `imageio-ffmpeg`. 대본 `script_parts`와 슬라이드가 1:1. `pip install -e ".[briefing]"`.
+  - 음성은 MeloTTS 한국어(`TTS_ENGINE=melo`, MIT). 의존성이 서버 환경(3.12)과 안 맞아 전용 환경 `.venv-tts`(Python 3.10, `scripts/setup_tts.ps1`)의 `melo_worker.py`를 서버가 띄워 두고 JSON 줄로 주고받는다(서버 시작 때 warm-up 7초, 문장당 약 0.4초). 전용 환경이 없거나 실패하면 Windows 'Microsoft Heami'(sapi)로 대신. Windows에서 g2pkk가 찾는 eunjeon(C++ 빌드 필요)은 `scripts/tts_env/eunjeon.py`(mecab-python3 + mecab-ko-dic)로 대신한다 — python-mecab-ko는 폴더 이름이 mecab-python3와 대소문자만 달라 둘 다 깨짐.
+  - `speakable`이 음성 엔진에 넘기기 전 괄호 빼기·`;`→마침표·`4번째`→넷째·`공통-11`→공통 십일번·`2인 1조`→이인 일조·`3명`→세 명·영문 약어를 푼다. 영상은 Pillow 카드 + `imageio-ffmpeg`. 대본 `script_parts`와 슬라이드가 1:1. `pip install -e ".[briefing]"`.
   - 모델은 `BRIEFING_VLM_MODEL`·`BRIEFING_LLM_MODEL`(기본 둘 다 qwen3.5:9b, 채팅 모델과 별개). 평가 `python scripts/eval_briefing.py --ocr --review`(정답 `Data/코레일 자료/briefing_gold.json`, 계획서 10건): qwen3.5:9b OCR 코드·관리번호 일치 10/10(3회 반복 모두), 쪽당 약 10초 / 검토 중앙 12.8초. gemma4:12b OCR 5/10, gemma3:4b 0/10, qwen2.5:14b 검토 20.7초에 무관한 코드 권고.
   - OCR 쪽마다 `header`(첫 쪽 여부)를 받는다. 계속 쪽에서 모델이 앞 건 관리번호를 지어내 계획서가 잘못 나뉘던 문제 때문 — 계속 쪽은 위험요인·위험성평가·수칙·전달사항만 합친다.
   - 원본 위험성평가표 일부 코드(예: 공통-5)는 위험요인과 대책 칸이 원본에서 어긋나 있다(파서 문제 아님).

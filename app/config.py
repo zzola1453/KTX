@@ -51,9 +51,13 @@ class Settings(BaseSettings):
     briefing_llm_model: str = "qwen3.5:9b"
     briefing_font: Path = Path("C:/Windows/Fonts/malgun.ttf")  # 영상 카드 글꼴
     briefing_font_bold: Path = Path("C:/Windows/Fonts/malgunbd.ttf")
-    tts_engine: str = "sapi"  # sapi: Windows 내장 음성(pyttsx3). 다른 엔진은 app/briefing/tts.py에 추가
-    tts_voice: str = "Heami"  # 음성 이름 일부 (Microsoft Heami Desktop = 한국어)
-    tts_rate: int = 170  # 분당 단어 수 (pyttsx3 기본 200은 한국어로 빠르다)
+    # melo: MeloTTS 한국어(로컬 신경망, 전용 환경 .venv-tts 필요 — 없으면 sapi로 대신). sapi: Windows 내장 음성(억양이 기계적)
+    tts_engine: str = "melo"
+    tts_python: Path = ROOT / ".venv-tts" / "Scripts" / "python.exe"  # MeloTTS 전용 환경의 파이썬 (scripts/setup_tts.ps1)
+    tts_device: str = "auto"  # melo: auto(GPU 있으면 GPU) | cpu | cuda
+    tts_speed: float = 1.0  # melo 말 빠르기
+    tts_voice: str = "Heami"  # sapi: 음성 이름 일부 (Microsoft Heami Desktop = 한국어)
+    tts_rate: int = 170  # sapi: 분당 단어 수 (pyttsx3 기본 200은 한국어로 빠르다)
 
     @property
     def chunks_path(self) -> Path:

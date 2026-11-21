@@ -193,3 +193,13 @@ def test_reattribute_fixes_wrong_code_only_when_clear():
     ]
     reattribute(cps, cards)
     assert [c.code for c in cps] == ["공통-5", "설비-3", "공통-11", "공통-1"]
+
+
+def test_tts_engine_falls_back_to_sapi(monkeypatch, tmp_path):
+    from app.briefing import tts
+    from app.config import get_settings
+
+    s = get_settings()
+    monkeypatch.setattr(s, "tts_engine", "melo")
+    monkeypatch.setattr(s, "tts_python", tmp_path / "없음" / "python.exe")
+    assert tts.engine() == "sapi"  # 전용 환경이 없는 서버에서도 음성 자료는 나온다

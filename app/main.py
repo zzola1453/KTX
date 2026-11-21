@@ -57,10 +57,24 @@ def _warm_up() -> None:
         log.warning("모델 미리 올리기 실패 (첫 질문이 느릴 수 있음): %s", e)
 
 
+def _warm_up_tts() -> None:
+    """브리핑 음성(MeloTTS) 작업 프로세스를 미리 띄운다. 채팅 warm-up과 따로 — Ollama가 없어도 음성은 준비된다."""
+    try:
+        from app.briefing.tts import warm_up
+
+        warm_up()
+    except Exception as e:  # noqa: BLE001
+        log.warning("음성 모델 미리 올리기 실패 (첫 브리핑 음성이 느릴 수 있음): %s", e)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     threading.Thread(target=_warm_up, daemon=True).start()
+    threading.Thread(target=_warm_up_tts, daemon=True).start()
     yield
+    from app.briefing.tts import _melo
+
+    _melo.close()
 
 
 app = FastAPI(title="코레일챗 (ko-chat) API", version="0.1.0", lifespan=lifespan)
