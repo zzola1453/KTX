@@ -153,6 +153,13 @@ function renderResult(r) {
       <p class="hint">안전보건상 위험정보에 안전작업허가증이 필요하거나 재해 기록이 있는 작업입니다.</p>
       <ul class="bf-review">${caution.join("")}</ul>
     </section>` : ""}
+    ${(r.cases || []).length ? `<section class="card bf-section">
+      <h2>비슷한 작업 사고사례</h2>
+      <p class="hint">다른 현장에서 실제로 있었던 사고입니다(출처: 한국산업안전보건공단 사망사고 고위험요인(SIF) 아카이브). 오늘 작업의 위험성평가 코드에 맞춰 골랐습니다.</p>
+      ${r.cases.map((k) => `<div class="bf-cp"><span class="n">!</span><div><strong>${esc([k.cause, k.type].filter(Boolean).join(" · "))}</strong> <span class="bf-code">${esc(k.code)}</span>
+        <p>${esc(k.overview)}</p>${k.factor ? `<p class="hint">원인: ${esc(k.factor)}</p>` : ""}
+        ${k.measures.length ? `<ul class="bf-review">${k.measures.map((m) => `<li>${esc(m)}</li>`).join("")}</ul>` : ""}</div></div>`).join("")}
+    </section>` : ""}
     <section class="card bf-section">
       <h2>③ 핵심 체크포인트</h2>
       <div>${r.checkpoints.map((c, i) => `<div class="bf-cp"><span class="n">${i + 1}</span><div><strong>${esc(c.title)}</strong> <span class="bf-code">${esc(c.code)}</span><p>${esc(c.detail)}</p></div></div>`).join("")}</div>

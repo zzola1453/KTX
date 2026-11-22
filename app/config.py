@@ -52,6 +52,8 @@ class Settings(BaseSettings):
     briefing_font: Path = Path("C:/Windows/Fonts/malgun.ttf")  # 영상 카드 글꼴
     briefing_font_bold: Path = Path("C:/Windows/Fonts/malgunbd.ttf")
     briefing_subtitles: bool = True  # 영상 아래 띠에 낭독 문장 자막
+    # 비슷한 작업 사고사례 (산업안전보건공단 SIF 아카이브, scripts/fetch_sif_cases.py로 받음. 공공데이터라 git 추적). 없으면 사례 없이 진행
+    briefing_cases_path: Path = ROOT / "Data" / "public" / "sif_cases.jsonl"
     # 교육 기록 보관: 검토 결과(result.json)와 docx는 오래 두고, 용량이 큰 음성·영상·카드는 짧게(필요하면 화면에서 다시 만든다).
     # 안전보건교육 실시 기록은 보존 의무가 있다(3년으로 안내됨 — 사업소 규정에 맞춰 조정).
     briefing_keep_days: int = 1095

@@ -13,6 +13,14 @@ from app.schemas import WorkPlan
 NS = 'xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph"'
 
 
+@pytest.fixture(autouse=True)
+def no_real_cases(monkeypatch):
+    """git에 든 실제 사고사례 파일(Data/public)에 테스트 결과가 좌우되지 않게 기본은 사례 없음."""
+    from app.briefing import cases
+
+    monkeypatch.setattr(cases, "load_cases", lambda: ())
+
+
 def _cell(col, row, *lines):
     paras = "".join(f"<hp:p><hp:run><hp:t>{t}</hp:t></hp:run></hp:p>" for t in lines)
     return f'<hp:tc><hp:subList>{paras}</hp:subList><hp:cellAddr colAddr="{col}" rowAddr="{row}"/></hp:tc>'
@@ -382,3 +390,40 @@ def test_step_slides_one_card_per_task_with_image(tmp_path, monkeypatch):
     assert cards[0]["image"].endswith("단계-4.jpg")  # 작업명(천정)이 공통 단계(정리정돈)보다 먼저
     assert cards[1]["image"].endswith("단계-40.jpg")
     assert cards[0]["say"] == "천정보수작업은 재료준비, 작업발판 등 설치, 정리정돈 순서로 진행합니다."
+
+
+CASE_ROWS = [
+    {"id": "SIF-1", "cateSeNm": "건설업", "sifLclsfNm": "4. 마감공사", "sifMclsfNm": "4.7 수장 작업", "sifSclsfNm": "4.7.2 수장 시공",
+     "disasterType": "추락", "orgtNm": "사다리", "situation": None,
+     "disasterOverview": "2023년 5월경 ○○현장에서 재해자가 A형 사다리 위에서 천장 작업 중 떨어져 사망",
+     "disasterFactor": "『사다리 최상부』에서 작업하다 균형을 잃음", "dcrsCntrplnCn": "▶ 2인 1조 작업\n▶ 최상부 발판 사용 금지"},
+    {"id": "SIF-2", "cateSeNm": "전업종", "sifLclsfNm": "제조업", "sifMclsfNm": "위생용종이제품제조업", "sifSclsfNm": "",
+     "disasterType": None, "orgtNm": "생산설비", "situation": "비정형 작업(점검)",
+     "disasterOverview": "2022년 OO공장에서 사다리를 옮기던 중 설비에 끼임", "disasterFactor": "", "dcrsCntrplnCn": "▶ 전원 차단"},
+    {"id": "SIF-3", "cateSeNm": "건설업", "sifLclsfNm": "4. 마감공사", "sifMclsfNm": "4.1 조적, 미장 및 견출작업", "sifSclsfNm": "",
+     "disasterType": "추락", "orgtNm": "슬라브단부", "situation": None,
+     "disasterOverview": "2023년 ○○현장에서 옹벽 단부에서 자재 인양 중 떨어져 사망", "disasterFactor": "", "dcrsCntrplnCn": "▶ 안전난간"},
+]
+
+
+def test_similar_cases_match_code_terms_and_card(monkeypatch):
+    from app.briefing import cases, outputs
+
+    # 사다리: 기인물·개요 둘 다 '사다리'인 건설업 사례. SIF-2는 기인물·상황에 '사다리'가 없어(개요에만) 제외
+    assert cases.best_case("공통-5", CASE_ROWS).id == "SIF-1"
+    assert cases.best_case("건축-2", CASE_ROWS) is None  # '미장'이 공종 분류에만 있고 개요에 없으면 다른 작업 사고
+    assert cases.best_case("공통-1", CASE_ROWS) is None  # 검색어 없는 코드(이동·출퇴근·사무)는 사례를 안 붙임
+    k = cases.best_case("공통-5", CASE_ROWS)
+    assert k.measures == ["2인 1조 작업", "최상부 발판 사용 금지"] and k.factor.startswith("사다리 최상부")
+    assert cases.speak_overview(k.overview).startswith("2023년 5월경 한 현장에서 작업자가")
+
+    monkeypatch.setattr(cases, "load_cases", lambda: tuple(CASE_ROWS))
+    plan = _plan()
+    plan.risk_codes.append("공통-5")
+    r = build_briefing(FakeLLM(None, None), plan, _table_obj())
+    assert [c.id for c in r.cases] == ["SIF-1"]
+    slides = outputs.slides_for(r)
+    card = next(s for s in slides if s["tag"].startswith("비슷한 작업 사고사례"))
+    assert card["title"] == "사다리 · 추락" and card["body"][0].startswith("사고: 2023년")
+    assert "실제로 있었던" in card["say"] and "둘째, 최상부 발판 사용 금지." in card["say"]
+    assert "비슷한 작업 사고사례" in outputs.briefing_markdown(r)

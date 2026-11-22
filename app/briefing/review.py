@@ -11,6 +11,7 @@ import logging
 import re
 import uuid
 
+from app.briefing.cases import similar_cases
 from app.briefing.risk_table import RiskCard
 from app.schemas import BriefingResult, Checkpoint, CodeCard, WorkPlan
 
@@ -460,4 +461,8 @@ def build_briefing(llm, plan: WorkPlan, table: dict[str, RiskCard]) -> BriefingR
         ppe=ppe, tools=tools, checkpoints=checkpoints,
     )
     result.script_parts, result.script_steps = script_segments(llm, plan, checkpoints, ppe)
+    try:  # 다른 현장의 실제 사고 (공공데이터, 코드별 검색어로 결정적으로 고름). 자료가 없거나 깨져도 브리핑은 진행
+        result.cases = similar_cases(result)
+    except Exception:  # noqa: BLE001
+        log.exception("사고사례 고르기 실패")
     return result

@@ -232,6 +232,20 @@ class CodeCard(BaseModel):
     suggested: bool = False  # 계획서엔 없고 검토에서 추가 권고한 코드
 
 
+class AccidentCase(BaseModel):
+    """다른 현장의 실제 사고 (산업안전보건공단 SIF 아카이브 원문)."""
+
+    id: str
+    code: str  # 이 사례를 붙인 위험성평가 코드
+    overview: str  # 재해개요
+    cause: str = ""  # 기인물
+    type: str = ""  # 재해형태 (건설업만)
+    factor: str = ""  # 재해유발요인
+    measures: list[str] = Field(default_factory=list)  # 위험성 감소대책(예시)
+    category: str = ""  # 작업 분류 (예: 4. 마감공사 > 4.3 석재 및 타일 작업 > …)
+    industry: str = ""  # 건설업 / 전업종
+
+
 class BriefingResult(BaseModel):
     id: str
     plan: WorkPlan
@@ -242,6 +256,7 @@ class BriefingResult(BaseModel):
     ppe: list[str] = Field(default_factory=list)  # 필수 보호구
     tools: list[str] = Field(default_factory=list)  # 공구·자재
     checkpoints: list[Checkpoint] = Field(default_factory=list)
+    cases: list[AccidentCase] = Field(default_factory=list)  # 비슷한 작업 사고사례 (app/briefing/cases.py)
     script_parts: list[str] = Field(default_factory=list)  # 낭독 대본 [인사, 체크포인트별…, 마무리] — 영상 슬라이드와 1:1
     script_steps: list[str] = Field(default_factory=list)  # 낭독 대본: 계획서 작업순서 줄별 설명 (영상 '오늘 작업 순서' 카드와 1:1)
     script_intro: str = ""  # 예전 결과 호환: 작업순서 설명 한 단락

@@ -16,6 +16,8 @@ from datetime import datetime
 from pathlib import Path
 
 from app.briefing import illust
+from app.briefing.cases import SOURCE as CASE_SOURCE
+from app.briefing.cases import repeats, speak_overview
 from app.briefing.review import GENERIC_PREFIX, WORK_COMMON, display_steps, split_step, step_fallback
 from app.config import get_settings
 from app.generation.prompts import now_label
@@ -74,6 +76,13 @@ def briefing_markdown(r: BriefingResult) -> str:
         out.append("### 오늘의 주의작업 (안전보건상 위험정보)")
         out += [f"- {c.code} {c.name}: {' · '.join([*(['안전작업허가증 필요'] if c.permit else []), *([c.accidents] if c.accidents else [])])}"
                 for c in caution]
+    if r.cases:
+        out.append(f"### 비슷한 작업 사고사례 (출처: {CASE_SOURCE})")
+        for k in r.cases:
+            out.append(f"- [{k.code}] {k.overview}")
+            if k.factor:
+                out.append(f"  - 원인: {k.factor}")
+            out += [f"  - 대책: {m}" for m in k.measures]
     out.append("## 2. 핵심 체크포인트")
     out += [f"{n}. **{c.title}** — {c.detail} ({c.code})" for n, c in enumerate(r.checkpoints, 1)]
     out.append("## 3. 필수 보호구 · 공구")
@@ -185,8 +194,24 @@ def step_slides(r: BriefingResult) -> list[dict]:
     return out
 
 
+def case_slides(r: BriefingResult) -> list[dict]:
+    """비슷한 작업 사고사례 카드: 사고 개요(원문) → 원인 → 감소대책 둘. 낭독은 개요를 읽기 좋게 고친 것 + 대책."""
+    names = {c.code: c.name for c in r.codes}
+    out = []
+    for n, k in enumerate(r.cases, 1):
+        title = " · ".join(x for x in (k.cause, k.type) if x) or f"{names.get(k.code, k.code)} 사고"
+        cause = [f"원인: {k.factor}"] if k.factor and not repeats(k.factor, k.overview) else []
+        body = [f"사고: {k.overview}", *cause, *(f"대책: {m}" for m in k.measures[:2])]
+        say = f"다른 현장에서 실제로 있었던 {names.get(k.code, '비슷한 작업')} 사고입니다. {speak_overview(k.overview)}"
+        if k.measures:
+            say += " 예방 대책은 " + " ".join(f"{n}, {m.rstrip('.')}." for n, m in zip(("첫째", "둘째"), k.measures[:2]))
+        out.append({"tag": f"비슷한 작업 사고사례 {n}/{len(r.cases)} · 산업안전보건공단", "title": title, "body": body,
+                    "say": say, "small": True, "warn": True, "image": illust.image_for(k.code)})
+    return out
+
+
 def slides_for(r: BriefingResult) -> list[dict]:
-    """영상 카드: 표지 → 오늘 작업 순서(계획서) → 주의작업 → 보호구 → 체크포인트들 → MSDS·작업수칙 → 전달사항·마무리.
+    """영상 카드: 표지 → 오늘 작업 순서(계획서) → 주의작업 → 비슷한 작업 사고사례 → 보호구 → 체크포인트들 → MSDS·작업수칙 → 전달사항·마무리.
     표지·체크포인트·마무리 narration은 script_parts와 1:1, 작업 순서는 script_steps(줄별), 주의작업·보호구·MSDS는 자료에서 만든 고정 문장."""
     parts = r.script_parts or []
     opening, points, closing = (parts[0], parts[1:-1], parts[-1]) if len(parts) >= 2 else ("", [], "")
@@ -207,6 +232,7 @@ def slides_for(r: BriefingResult) -> list[dict]:
         say.append("허가와 안전조치를 확인하기 전에는 작업을 시작하지 마십시오.")
         slides.append({"tag": "오늘의 주의작업 · 안전보건상 위험정보", "title": "허가 작업·재해 기록 작업",
                        "body": body, "say": " ".join(say), "warn": True})
+    slides += case_slides(r)
     if r.ppe:
         slides.append({"tag": "필수 보호구", "title": "작업 전 보호구 착용 확인", "body": r.ppe,
                        "say": f"오늘 필수 보호구는 {', '.join(r.ppe)}입니다.", "warn": True})
