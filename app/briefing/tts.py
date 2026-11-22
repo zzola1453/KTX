@@ -2,6 +2,7 @@
 
 - melo: MeloTTS 한국어(로컬 신경망, MIT). 의존성이 서버 환경과 맞지 않아 TTS 전용 환경(.venv-tts)의 파이썬으로
   melo_worker.py를 띄워 두고 문장을 넘긴다. 전용 환경이 없으면 sapi로 넘어간다. 설치: scripts/setup_tts.ps1
+- typecast: 타입캐스트 클라우드 API. 문장이 외부로 나가고 인터넷이 필요하다(사내망 서버 불가). 실패하면 sapi.
 - sapi: Windows 내장 음성(SAPI5, 'Microsoft Heami') — 설치 없이 돌지만 억양이 기계적이다.
 """
 
@@ -27,18 +28,47 @@ def _sapi_ok() -> bool:
     return True
 
 
+_warned = False
+
+
 def engine() -> str:
     """실제로 쓸 엔진. melo 전용 환경이 없으면 sapi."""
+    global _warned
     s = get_settings()
+    if s.tts_engine == "typecast" and s.typecast_api_key:
+        return "typecast"
     if s.tts_engine == "melo" and s.tts_python.exists():
         return "melo"
-    if s.tts_engine == "melo":
+    if s.tts_engine == "melo" and not _warned:  # 문장마다 불리므로 한 번만 (영상 하나에 경고가 수십 줄 찍혔다)
+        _warned = True
         log.warning("MeloTTS 전용 환경이 없어 Windows 음성으로 대신합니다: %s", s.tts_python)
     return "sapi"
 
 
 def tts_available() -> bool:
-    return engine() == "melo" or _sapi_ok()
+    return engine() in ("melo", "typecast") or _sapi_ok()
+
+
+def _typecast(text: str, out: Path) -> None:
+    """타입캐스트 API → wav. 429(요청 과다)는 잠깐 쉬고 두 번까지 다시."""
+    import time
+
+    import httpx
+
+    s = get_settings()
+    body = {"voice_id": s.typecast_voice_id, "text": text, "model": s.typecast_model, "language": "kor",
+            "prompt": {"emotion_preset": s.typecast_emotion, "emotion_intensity": 1},
+            "output": {"volume": 100, "audio_pitch": 0, "audio_tempo": s.typecast_tempo, "audio_format": "wav"}}
+    for attempt in range(3):
+        r = httpx.post("https://api.typecast.ai/v1/text-to-speech", headers={"X-API-KEY": s.typecast_api_key},
+                       json=body, timeout=60)
+        if r.status_code == 429 and attempt < 2:
+            time.sleep(2 * (attempt + 1))
+            continue
+        if r.status_code != 200:
+            raise RuntimeError(f"타입캐스트 실패 {r.status_code}: {r.text[:200]}")
+        out.write_bytes(r.content)
+        return
 
 
 _SINO = "영일이삼사오육칠팔구"
@@ -183,7 +213,13 @@ def warm_up() -> None:
 def synthesize(text: str, out: Path) -> Path:
     out.parent.mkdir(parents=True, exist_ok=True)
     text = speakable(text)
-    if engine() == "melo":
+    if engine() == "typecast":
+        try:
+            _typecast(text, out)
+        except Exception as e:  # noqa: BLE001 — 인터넷·한도·키 문제여도 음성 자료는 나오게
+            log.warning("타입캐스트 실패(%s) — Windows 음성으로 대신합니다", e)
+            _sapi(text, out)
+    elif engine() == "melo":
         try:
             _melo.say(text, out)
         except RuntimeError as e:  # 신경망 TTS가 실패해도 음성 자료는 나오게

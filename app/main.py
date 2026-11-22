@@ -71,6 +71,10 @@ def _warm_up_tts() -> None:
 async def lifespan(_: FastAPI):
     threading.Thread(target=_warm_up, daemon=True).start()
     threading.Thread(target=_warm_up_tts, daemon=True).start()
+    from app.briefing.outputs import resume_pending
+
+    if n := resume_pending():
+        log.info("만들다 멈춘 브리핑 음성·영상 %d건을 다시 만듭니다", n)
     yield
     from app.briefing.tts import _melo
 

@@ -154,7 +154,8 @@ def ffmpeg_exe() -> str:
 
 
 def _run(args: list[str]) -> None:
-    r = subprocess.run([ffmpeg_exe(), "-y", "-loglevel", "error", *args], capture_output=True, text=True)
+    # text=True는 Windows에서 cp949로 읽어, 오류 문구에 한글 경로가 있으면 디코딩이 깨져 진짜 오류 대신 TypeError가 났다
+    r = subprocess.run([ffmpeg_exe(), "-y", "-loglevel", "error", *args], capture_output=True, encoding="utf-8", errors="replace")
     if r.returncode != 0:
         raise RuntimeError(f"ffmpeg 실패: {r.stderr[-500:]}")
 
@@ -168,7 +169,12 @@ def make_video(frames: list[tuple[Path, float]], audio: Path, out: Path) -> Path
     listing.write_text("".join(lines), encoding="utf-8")
     _run([
         "-f", "concat", "-safe", "0", "-i", str(listing), "-i", str(audio),
-        "-vf", "fps=24,format=yuv420p", "-c:v", "libx264", "-tune", "stillimage",
+        # bt709: RGB→YUV 변환 행렬을 지정하지 않으면 bt601로 바뀌는데 브라우저·TV는 HD 영상을 bt709로 읽어 남색·주황이 틀어진다.
+        # crf 18: 기본 23보다 글자 가장자리가 덜 뭉개진다(정지 카드라 1분에 약 1.4MB). 18 아래는 yuv420p 색 해상도가 상한이라 효과 없음
+        # 출력 옵션 -color_primaries/-color_trc는 concat 입력에서 무시돼(unknown) setparams로 프레임에 직접 단다
+        "-vf", "fps=24,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,"
+               "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709",
+        "-c:v", "libx264", "-tune", "stillimage", "-crf", "18",
         "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-shortest", "-movflags", "+faststart", str(out),
     ])
     listing.unlink(missing_ok=True)

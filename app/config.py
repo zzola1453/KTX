@@ -65,6 +65,13 @@ class Settings(BaseSettings):
     tts_speed: float = 1.0  # melo 말 빠르기
     tts_voice: str = "Heami"  # sapi: 음성 이름 일부 (Microsoft Heami Desktop = 한국어)
     tts_rate: int = 170  # sapi: 분당 단어 수 (pyttsx3 기본 200은 한국어로 빠르다)
+    # typecast: 타입캐스트 클라우드 TTS(api.typecast.ai). 낭독 문장이 외부로 나가고 인터넷이 필요하다 — 사내망 서버에선 못 씀.
+    # 키는 .env에만(TYPECAST_API_KEY). 목소리 목록: GET /v1/voices?model=ssfm-v21
+    typecast_api_key: str = ""
+    typecast_voice_id: str = "tc_68785db8ba9cd7503f27d921"  # Gowoon
+    typecast_model: str = "ssfm-v21"
+    typecast_emotion: str = "normal"
+    typecast_tempo: float = 1.0
 
     @property
     def chunks_path(self) -> Path:

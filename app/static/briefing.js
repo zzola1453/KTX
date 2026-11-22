@@ -218,7 +218,7 @@ async function renderMedia(id, media) {
   if (media.status === "expired" || media.status === "error") {
     const why = media.status === "error" ? `음성·영상을 만들지 못했습니다: ${esc(media.error || "")}` : "보관 기간이 지나 음성·영상을 지웠습니다. 검토 결과로 다시 만들 수 있습니다(1~2분).";
     box.innerHTML = `${docx}<p class="hint">${why}</p><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-      <label class="hint">영상 화질 <select id="remakeRes"><option value="720p">720p</option><option value="1080p">1080p</option></select></label>
+      <label class="hint">영상 화질 <select id="remakeRes"><option value="1080p" selected>1080p</option><option value="720p">720p</option></select></label>
       <button type="button" class="btn ghost" id="remakeBtn">음성·영상 다시 만들기</button></div>`;
     $("#remakeBtn").addEventListener("click", async () => {
       try {

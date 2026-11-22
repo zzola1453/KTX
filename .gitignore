@@ -16,3 +16,6 @@ Data/raw/uploads/
 Data/코레일 자료/
 .venv-tts/
 .venv-img/
+
+# 코레일 실자료를 프로젝트 루트에 둔 경우도 막는다 (개인 연락처 포함)
+/코레일 자료/

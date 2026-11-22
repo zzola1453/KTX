@@ -435,7 +435,50 @@ def test_card_resolution_option(tmp_path):
     from app.briefing import video
     from app.schemas import BriefingRequest
 
-    assert BriefingRequest(plan=_plan()).video_res == "720p"
+    assert BriefingRequest(plan=_plan()).video_res == "1080p"
     for res, size in (("720p", (1280, 720)), ("1080p", (1920, 1080))):
         out = video.card(tmp_path / f"{res}.png", "태그", "제목", ["본문"], caption="자막", scale=video.scale_for(res))
         assert Image.open(out).size == size
+
+
+def test_resume_pending_restarts_stuck_media(tmp_path, monkeypatch):
+    """만들던 중 서버가 꺼져 pending으로 남은 브리핑만 서버 시작 때 다시 만든다."""
+    from app.briefing import outputs
+
+    monkeypatch.setattr(outputs, "root", lambda: tmp_path)
+    started = []
+    monkeypatch.setattr(outputs, "start_media", started.append)
+    llm = FakeLLM({"step_review": [], "safety_review": [], "suggest_codes": [], "checkpoints": []}, {"opening": "", "points": [], "closing": ""})
+    ids = {}
+    for status in ("pending", "done", "error"):
+        r = build_briefing(llm, _plan(), _table_obj())
+        r.media = {"status": status}
+        outputs.save_result(r)
+        ids[status] = r.id
+    assert outputs.resume_pending() == 1 and started == [ids["pending"]]
+
+
+def test_topic_particle_ignores_trailing_parens():
+    from app.briefing.review import topic
+
+    assert [topic(w) for w in ("탱크 청소", "작업장 내 이동(도보)", "시스템설비-보일러(온수,난방)", "바닥보수작업")] == ["는", "은", "는", "은"]
+
+
+def test_typecast_falls_back_to_sapi(tmp_path, monkeypatch):
+    """타입캐스트가 실패하면(인터넷·한도) Windows 음성으로 대신해 음성 자료는 나온다."""
+    from app.briefing import tts
+    from app.config import get_settings
+
+    s = get_settings()
+    monkeypatch.setattr(s, "tts_engine", "typecast")
+    monkeypatch.setattr(s, "typecast_api_key", "k")
+    assert tts.engine() == "typecast"
+
+    def boom(text, out):
+        raise RuntimeError("타입캐스트 실패 401")
+
+    monkeypatch.setattr(tts, "_typecast", boom)
+    monkeypatch.setattr(tts, "_sapi", lambda text, out: out.write_bytes(b"x" * 200))
+    assert tts.synthesize("안전", tmp_path / "a.wav").stat().st_size == 200
+    monkeypatch.setattr(s, "typecast_api_key", "")
+    assert tts.engine() != "typecast"  # 키가 없으면 쓰지 않는다

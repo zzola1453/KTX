@@ -12,13 +12,14 @@ import re
 import shutil
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
 from app.briefing import illust
 from app.briefing.cases import SOURCE as CASE_SOURCE
 from app.briefing.cases import repeats, speak_overview
-from app.briefing.review import GENERIC_PREFIX, WORK_COMMON, display_steps, split_step, step_fallback
+from app.briefing.review import GENERIC_PREFIX, WORK_COMMON, display_steps, split_step, step_fallback, topic
 from app.config import get_settings
 from app.generation.prompts import now_label
 from app.generation.report import fill_template, template_for
@@ -32,6 +33,8 @@ SENT_GAP, SLIDE_GAP = 0.3, 0.8  # 자막 조각 사이, 카드 사이 쉼(초)
 OPINION_NOTE = "아래는 AI가 계획서를 읽고 낸 참고 의견으로, 근거 자료에 묶여 있지 않습니다. 관리감독자가 확인한 뒤 반영하십시오."
 MEDIA_FILES = ("브리핑.wav", "브리핑.mp4", "브리핑.srt")
 _lock = threading.Lock()  # result.json 쓰기
+# 음성·영상은 한 번에 하나씩: 아침에 여러 팀이 동시에 만들면 TTS(잠금)·ffmpeg·CPU를 나눠 쓰느라 모두 늦어진다. 순서대로 끝내는 편이 첫 건이 빠르다
+_media_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="briefing-media")
 
 
 def root() -> Path:
@@ -226,9 +229,9 @@ def slides_for(r: BriefingResult) -> list[dict]:
             notes = [*(["안전작업허가증 필요"] if c.permit else []), *([c.accidents] if c.accidents else [])]
             body.append(f"{c.code} {c.name} — {' · '.join(notes)}")
             if c.permit:
-                say.append(f"{c.name}은 안전작업허가증이 필요한 작업입니다.")
+                say.append(f"{c.name}{topic(c.name)} 안전작업허가증이 필요한 작업입니다.")
             if c.accidents:
-                say.append(f"{c.name}은 우리 사업소에서 {c.accidents}이 있었던 작업입니다.")
+                say.append(f"{c.name}{topic(c.name)} 우리 사업소에서 {c.accidents}이 있었던 작업입니다.")
         say.append("허가와 안전조치를 확인하기 전에는 작업을 시작하지 마십시오.")
         slides.append({"tag": "오늘의 주의작업 · 안전보건상 위험정보", "title": "허가 작업·재해 기록 작업",
                        "body": body, "say": " ".join(say), "warn": True})
@@ -300,7 +303,24 @@ def _media_job(bid: str) -> None:
     except Exception as e:  # noqa: BLE001
         log.exception("브리핑 음성·영상 생성 실패")
         r.media = {**r.media, "status": "error", "error": str(e)[:300]}
+        for p in [*(root() / bid).glob("_f*.png"), *(root() / bid).glob("_say*.wav")]:  # 중간에 실패하면 조각 파일이 남는다
+            p.unlink(missing_ok=True)
     save_result(r)
+
+
+def start_media(bid: str) -> None:
+    _media_pool.submit(_media_job, bid)
+
+
+def resume_pending() -> int:
+    """서버 시작 때: 만들던 중 서버가 꺼진 브리핑(status=pending)을 다시 만든다.
+    그대로 두면 화면은 '만드는 중'에서 멈추고, remake_media도 pending이라 거절해 되살릴 길이 없었다."""
+    n = 0
+    for d in root().iterdir() if root().exists() else []:
+        if ID_RE.fullmatch(d.name) and (r := load_result(d.name)) and r.media.get("status") == "pending":
+            start_media(r.id)
+            n += 1
+    return n
 
 
 def _created(d: Path) -> float:
@@ -361,7 +381,7 @@ def remake_media(bid: str, video_res: str | None = None) -> BriefingResult | Non
         r.video_res = video_res
     r.media = {**r.media, "status": "pending"}
     save_result(r)
-    threading.Thread(target=_media_job, args=(r.id,), daemon=True).start()
+    start_media(r.id)
     return r
 
 
@@ -377,7 +397,7 @@ def publish(r: BriefingResult, media: bool = True) -> BriefingResult:
     r.media = {"docx": True, "status": "pending" if media and tts_available() else "off"}
     save_result(r)
     if r.media["status"] == "pending":
-        threading.Thread(target=_media_job, args=(r.id,), daemon=True).start()
+        start_media(r.id)
     return r
 
 

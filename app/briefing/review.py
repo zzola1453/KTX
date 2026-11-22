@@ -322,8 +322,8 @@ def step_fallback(line: str) -> str:
 
 
 def topic(word: str) -> str:
-    """받침 있으면 '은', 없으면 '는' ('마감재 보수는', '바닥보수작업은')."""
-    ch = word.strip()[-1:] or "가"
+    """받침 있으면 '은', 없으면 '는' ('마감재 보수는', '바닥보수작업은'). 끝 괄호는 낭독에서 빠지므로 그 앞 글자로 본다('이동(도보)'→'은')."""
+    ch = re.sub(r"\s*\([^)]*\)\s*$", "", word).strip()[-1:] or "가"
     return "은" if "가" <= ch <= "힣" and (ord(ch) - 0xAC00) % 28 else "는"
 
 
