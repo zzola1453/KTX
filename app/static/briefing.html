@@ -98,6 +98,10 @@
             <span class="bf-codes" id="codeChips"></span></label>
           <label class="field">작업안전수칙 (쉼표로 구분)<input name="rules" maxlength="500"></label>
           <label class="field">확인 및 전달사항<input name="notes" maxlength="500"></label>
+          <label class="field">영상 화질<select name="video_res" id="videoRes">
+              <option value="720p">720p (1280×720, 기본)</option>
+              <option value="1080p">1080p (1920×1080, 큰 화면·TV)</option>
+            </select><span class="hint">1080p는 글자가 더 선명하고 파일이 조금 커집니다. 만드는 시간은 거의 같습니다.</span></label>
           <button type="submit" class="btn" id="reviewBtn">검토하고 교육자료 만들기</button>
           <div id="reviewStatus"></div>
         </form>

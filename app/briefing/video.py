@@ -13,7 +13,12 @@ from app.config import get_settings
 
 log = logging.getLogger(__name__)
 
-W, H = 1280, 720
+W, H = 1280, 720  # 카드 배치 기준 크기. 1080p는 같은 배치를 1.5배로 그린다(작게 그려 키우면 글자가 흐려짐)
+RESOLUTIONS = {"720p": 1.0, "1080p": 1.5}
+
+
+def scale_for(res: str) -> float:
+    return RESOLUTIONS.get(res, 1.0)
 NAVY, WHITE, INK, MUTED, ACCENT, WARN_BG = "#1F3A5F", "#FFFFFF", "#1E2430", "#5B6575", "#D9480F", "#FFF4E6"
 MOTTO = "안전하지 않으면 작업하지 않는다"
 
@@ -85,52 +90,58 @@ def caption_chunks(text: str) -> list[str]:
 
 
 def card(path: Path, tag: str, title: str, body: list[str], footer: str = MOTTO, warn: bool = False,
-         image: Path | None = None, caption: str | None = None, small: bool = False) -> Path:
+         image: Path | None = None, caption: str | None = None, small: bool = False, scale: float = 1.0) -> Path:
     """tag: 왼쪽 위 작은 표시(예: '체크포인트 1 · 공통-5'), title: 큰 글자, body: 글머리 줄들, image: 오른쪽 삽화(app/briefing/illust).
-    caption이 있으면 아래 띠에 표어 대신 자막(지금 읽는 문장)을 넣는다. small: 본문이 긴 카드(계획서 작업순서)는 글자를 줄인다."""
+    caption이 있으면 아래 띠에 표어 대신 자막(지금 읽는 문장)을 넣는다. small: 본문이 긴 카드(계획서 작업순서)는 글자를 줄인다.
+    scale: 1.0 = 1280×720, 1.5 = 1920×1080. 좌표·글자 크기를 모두 같은 비율로 키워 배치(줄바꿈 위치)가 해상도와 상관없이 같다.
+    아래 숫자는 모두 1280×720 기준이고 z()로 키운다."""
     from PIL import Image, ImageDraw
 
+    def z(n: float) -> int:
+        return round(n * scale)
+
+    w, h = z(W), z(H)
     bottom = CAP_H if caption is not None else 64
-    img = Image.new("RGB", (W, H), WARN_BG if warn else WHITE)
+    img = Image.new("RGB", (w, h), WARN_BG if warn else WHITE)
     d = ImageDraw.Draw(img)
-    d.rectangle([0, 0, W, 96], fill=NAVY)
-    d.text((48, 30), tag, font=_font(30, True), fill=WHITE)
+    d.rectangle([0, 0, w, z(96)], fill=NAVY)
+    d.text((z(48), z(30)), tag, font=_font(z(30), True), fill=WHITE)
     text_w = W - 96
     if image and Path(image).exists():
         pic = Image.open(image).convert("RGB")
-        pic.thumbnail((IMG_SIZE, IMG_SIZE))
-        pic.thumbnail((IMG_SIZE, H - 96 - bottom - 24))
-        x0, y0 = W - 40 - pic.width, 96 + (H - 96 - bottom - pic.height) // 2
+        pic.thumbnail((z(IMG_SIZE), z(min(IMG_SIZE, H - 96 - bottom - 24))))
+        x0, y0 = w - z(40) - pic.width, z(96) + (z(H - 96 - bottom) - pic.height) // 2
         img.paste(pic, (x0, y0))
-        d.rectangle([x0 - 1, y0 - 1, x0 + pic.width, y0 + pic.height], outline="#D0D5DD", width=2)
-        text_w = x0 - 48 - 32
+        d.rectangle([x0 - 1, y0 - 1, x0 + pic.width, y0 + pic.height], outline="#D0D5DD", width=z(2))
+        text_w = x0 / scale - 48 - 32
     y = 130
-    for line in wrap(d, title, _font(52, True), text_w)[:3]:
-        d.text((48, y), line, font=_font(52, True), fill=ACCENT if warn else INK)
+    tf = _font(z(52), True)
+    for line in wrap(d, title, tf, z(text_w))[:3]:
+        d.text((z(48), z(y)), line, font=tf, fill=ACCENT if warn else INK)
         y += 68
     y += 16
     size = 27 if small else 34
-    f, lh = _font(size), round(size * 1.35)
+    f, lh = _font(z(size)), round(size * 1.35)
     for item in body:
-        lines = wrap(d, item, f, text_w - 44)
+        lines = wrap(d, item, f, z(text_w - 44))
         if y + lh * len(lines) > H - bottom - 26:
             break
         dot = (lh - 14) // 2
-        d.ellipse([52, y + dot, 66, y + dot + 14], fill=NAVY)
+        d.ellipse([z(52), z(y + dot), z(66), z(y + dot + 14)], fill=NAVY)
         for line in lines:
-            d.text((86, y), line, font=f, fill=INK)
+            d.text((z(86), z(y)), line, font=f, fill=INK)
             y += lh
         y += 8 if small else 10
     if caption is None:
-        d.rectangle([0, H - 64, W, H], fill=NAVY)
-        d.text((48, H - 50), footer, font=_font(28, True), fill=WHITE)
+        d.rectangle([0, h - z(64), w, h], fill=NAVY)
+        d.text((z(48), h - z(50)), footer, font=_font(z(28), True), fill=WHITE)
     else:
-        d.rectangle([0, H - CAP_H, W, H], fill="#111827")
-        cf = _font(CAP_SIZE, True)
-        lines = wrap(d, caption, cf, W - 96)[:CAP_LINES]
+        d.rectangle([0, h - z(CAP_H), w, h], fill="#111827")
+        cf = _font(z(CAP_SIZE), True)
+        lines = wrap(d, caption, cf, z(W - 96))[:CAP_LINES]
         y = H - CAP_H + (CAP_H - 46 * len(lines)) // 2
         for line in lines:
-            d.text(((W - d.textlength(line, font=cf)) / 2, y), line, font=cf, fill="#FFE066")
+            d.text(((w - d.textlength(line, font=cf)) / 2, z(y)), line, font=cf, fill="#FFE066")
             y += 46
     img.save(path)
     return path

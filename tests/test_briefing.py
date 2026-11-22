@@ -427,3 +427,15 @@ def test_similar_cases_match_code_terms_and_card(monkeypatch):
     assert card["title"] == "사다리 · 추락" and card["body"][0].startswith("사고: 2023년")
     assert "실제로 있었던" in card["say"] and "둘째, 최상부 발판 사용 금지." in card["say"]
     assert "비슷한 작업 사고사례" in outputs.briefing_markdown(r)
+
+
+def test_card_resolution_option(tmp_path):
+    from PIL import Image
+
+    from app.briefing import video
+    from app.schemas import BriefingRequest
+
+    assert BriefingRequest(plan=_plan()).video_res == "720p"
+    for res, size in (("720p", (1280, 720)), ("1080p", (1920, 1080))):
+        out = video.card(tmp_path / f"{res}.png", "태그", "제목", ["본문"], caption="자막", scale=video.scale_for(res))
+        assert Image.open(out).size == size

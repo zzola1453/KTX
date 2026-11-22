@@ -566,6 +566,7 @@ async def briefing_review(req: BriefingRequest) -> dict:
         plan.risk_codes = parse_codes(plan.risk_text)
     res = await run_in_threadpool(build_briefing, briefing_llm(), plan, table)
     res.author = req.author.strip()
+    res.video_res = req.video_res
     return outputs.result_json(await run_in_threadpool(outputs.publish, res))
 
 
@@ -587,11 +588,11 @@ def briefing_result(bid: str) -> dict:
 
 
 @app.post("/briefing/{bid}/media")
-def briefing_remake_media(bid: str) -> dict:
-    """보관 기간이 지나 지운 음성·영상을 다시 만든다."""
+def briefing_remake_media(bid: str, res: Literal["720p", "1080p"] | None = None) -> dict:
+    """보관 기간이 지나 지운 음성·영상을 다시 만든다. res(720p|1080p)를 주면 그 화질로."""
     from app.briefing import outputs
 
-    if (r := outputs.remake_media(bid)) is None:
+    if (r := outputs.remake_media(bid, res)) is None:
         raise HTTPException(404, "브리핑이 없습니다.")
     return r.media
 

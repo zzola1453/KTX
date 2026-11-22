@@ -267,9 +267,10 @@ def make_media(r: BriefingResult) -> dict:
     d = root() / r.id
     subs = get_settings().briefing_subtitles
     slides = slides_for(r)
+    scale = video.scale_for(r.video_res)  # 720p / 1080p (검토 전 화면에서 고름)
     frames, wavs, gaps, cues, t = [], [], [], [], 0.0
     for i, s in enumerate(slides):
-        style = {"warn": s.get("warn", False), "image": s.get("image"), "small": s.get("small", False)}
+        style = {"warn": s.get("warn", False), "image": s.get("image"), "small": s.get("small", False), "scale": scale}
         base = video.card(d / f"card{i:02d}.png", s["tag"], s["title"], s["body"], **style)  # 화면 미리보기용(자막 없음)
         chunks = (video.caption_chunks(s["say"]) if subs else [s["say"].strip()]) or [s["title"]]
         for j, text in enumerate(chunks):
@@ -349,13 +350,15 @@ def history(q: str = "", limit: int = 200) -> list[dict]:
     return rows[:limit]
 
 
-def remake_media(bid: str) -> BriefingResult | None:
-    """보관 기간이 지나 지운 음성·영상을 검토 결과로 다시 만든다(LLM을 다시 부르지 않음)."""
+def remake_media(bid: str, video_res: str | None = None) -> BriefingResult | None:
+    """보관 기간이 지나 지운 음성·영상을 검토 결과로 다시 만든다(LLM을 다시 부르지 않음). video_res를 주면 그 화질로."""
     from app.briefing.tts import tts_available
 
     r = load_result(bid)
     if not r or r.media.get("status") == "pending" or not tts_available():
         return r
+    if video_res:
+        r.video_res = video_res
     r.media = {**r.media, "status": "pending"}
     save_result(r)
     threading.Thread(target=_media_job, args=(r.id,), daemon=True).start()

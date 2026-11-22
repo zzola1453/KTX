@@ -207,9 +207,13 @@ class WorkPlan(BaseModel):
     pages: list[int] = Field(default_factory=list)  # 원본 PDF 쪽 (1-based)
 
 
+VideoRes = Literal["720p", "1080p"]
+
+
 class BriefingRequest(BaseModel):
     plan: WorkPlan
     author: str = Field("", max_length=50)  # 화면 위 '이름 또는 사번' (교육 기록에 남김)
+    video_res: VideoRes = "720p"  # 영상 화질 (1080p는 카드를 1.5배로 그림, 파일이 조금 커짐)
 
 
 class Checkpoint(BaseModel):
@@ -261,5 +265,6 @@ class BriefingResult(BaseModel):
     script_steps: list[str] = Field(default_factory=list)  # 낭독 대본: 계획서 작업순서 줄별 설명 (영상 '오늘 작업 순서' 카드와 1:1)
     script_intro: str = ""  # 예전 결과 호환: 작업순서 설명 한 단락
     media: dict = Field(default_factory=dict)  # {status: pending|done|error|expired|off, docx, wav, mp4, srt, error}
+    video_res: VideoRes = "720p"
     created: str = ""  # ISO 시각. 보관 기간 계산과 지난 브리핑 목록 정렬에 쓴다
     author: str = ""
