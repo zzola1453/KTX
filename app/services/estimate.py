@@ -23,6 +23,18 @@ LUMP_UNITS = {"식", "1식", "ls", "l.s", "lot"}
 ID_RE = re.compile(r"[0-9a-f]{32}")
 QTY_RE = re.compile(r"(?:[LAV]\s*=\s*)?(\d+(?:[.,]\d+)?)\s*(m3|m2|㎥|㎡|m|개소|개|대|ton|톤)(?![a-z])", re.I)
 UNIT_ALIAS = {"㎥": "m3", "㎡": "m2", "톤": "ton", "ea": "개"}
+STANDARD_CATALOGS = {
+    "rail": {
+        "directories": (("pumsem", "rail"), ("synthetic", "pumsem")),
+        "label": "철도·궤도",
+        "synthetic": False,
+    },
+    "building": {
+        "directories": (("pumsem", "building"),),
+        "label": "건축",
+        "synthetic": True,
+    },
+}
 
 # 견적서 머리글 이름 → 표준 열. 엑셀마다 달라 흔한 이름을 모았다
 HEAD = {
@@ -71,24 +83,42 @@ def _unit(u: str) -> str:
     return UNIT_ALIAS.get(u, u)
 
 
-def latest_year(root: Path | None = None) -> int | None:
-    years = [int(m[1]) for p in (root or get_settings().raw_dir).rglob("pumsem_*.csv") if (m := re.search(r"_(\d{4})$", p.stem))]
+def _catalog_info(catalog: str) -> dict:
+    if catalog not in STANDARD_CATALOGS:
+        raise ValueError(f"지원하지 않는 품셈 기준입니다: {catalog}")
+    return STANDARD_CATALOGS[catalog]
+
+
+def _catalog_roots(root: Path, catalog: str) -> list[Path]:
+    return [root.joinpath(*directory) for directory in _catalog_info(catalog)["directories"]]
+
+
+def latest_year(root: Path | None = None, catalog: str = "rail") -> int | None:
+    catalog_roots = _catalog_roots(root or get_settings().raw_dir, catalog)
+    years = [int(m[1]) for catalog_root in catalog_roots for p in catalog_root.rglob("pumsem_*.csv")
+             if (m := re.search(r"_(\d{4})$", p.stem))]
     return max(years, default=None)
 
 
-def load_standards(year: int | None = None, root: Path | None = None, diesel: float | None = None) -> tuple[dict[str, Standard], dict]:
+def load_standards(year: int | None = None, root: Path | None = None, diesel: float | None = None,
+                   catalog: str = "rail") -> tuple[dict[str, Standard], dict]:
     """품셈 × 노임 × 자재 단가 → 공종별 단위 기준 금액. 두 번째 값은 보고서에 적을 기준 정보.
     장비 행의 '연료(ℓ/hr)'에는 경유 단가(diesel, 검토 때 입력)를 곱해 경비에 더한다. 매주 바뀌는 값이라 단가표에 넣지 않는다.
     diesel이 없으면 단가표의 '경유' 행을 쓰고, 그것도 없으면 연료비를 0원으로 넣지 않고 '경유 단가'를 빠진 항목으로 남긴다."""
     root = root or get_settings().raw_dir
-    year = year or latest_year(root)
+    catalog_info = _catalog_info(catalog)
+    catalog_roots = _catalog_roots(root, catalog)
+    year = year or latest_year(root, catalog)
     if year is None:
         return {}, {}
     # 같은 연도가 실자료와 가상 자료(synthetic/)에 다 있으면 실자료를 쓴다
-    find = lambda name: next(iter(sorted(root.rglob(f"{name}_{year}.csv"), key=lambda p: ("synthetic" in p.parts, str(p)))), None)  # noqa: E731
+    find = lambda name: next(iter(sorted(
+        (p for catalog_root in catalog_roots for p in catalog_root.rglob(f"{name}_{year}.csv")),
+        key=lambda p: ("synthetic" in p.parts, str(p)))), None)  # noqa: E731
+    pumsem_path, wages_path, materials_path = (find(name) for name in ("pumsem", "wages", "materials"))
     # 단가 칸이 빈 행(양식만 채운 상태)은 0원이 아니라 '단가 없음'으로 본다
-    wages = {r["직종"]: (v, r.get("출처", "")) for r in read_rows(find("wages")) if (v := _num(r.get("단가"))) is not None} if find("wages") else {}
-    mat_rows = read_rows(find("materials")) if find("materials") else []
+    wages = {r["직종"]: (v, r.get("출처", "")) for r in read_rows(wages_path) if (v := _num(r.get("단가"))) is not None} if wages_path else {}
+    mat_rows = read_rows(materials_path) if materials_path else []
     mats = {(r["자재"], r.get("규격", "")): (v, r.get("출처", "")) for r in mat_rows
             if (v := _num(r.get("단가"))) is not None and r.get("구분") != "연료"}
     fuel = {(r["자재"], r.get("규격", "")): v for r in mat_rows if (v := _num(r.get("연료(ℓ/hr)")))}
@@ -98,7 +128,7 @@ def load_standards(year: int | None = None, root: Path | None = None, diesel: fl
     else:
         diesel_src = "검토 시 입력"
     stds: dict[str, Standard] = {}
-    for r in read_rows(find("pumsem")):
+    for r in read_rows(pumsem_path) if pumsem_path else []:
         s = stds.setdefault(r["코드"], Standard(r["코드"], r["공종"], r.get("규격", ""), _unit(r["단위"]), r.get("근거", "")))
         q = _num(r["수량"]) or 0
         item, spec = r["항목"], r.get("항목규격", "")
@@ -126,8 +156,12 @@ def load_standards(year: int | None = None, root: Path | None = None, diesel: fl
                     s.detail.append(f"└ 경유 {q:g}hr × {lph:g}ℓ × {diesel:,.0f}원")
                 elif "경유 단가" not in s.missing:
                     s.missing.append("경유 단가")
+    selected_files = [p for p in (pumsem_path, wages_path, materials_path) if p]
     info = {
         "year": year,
+        "catalog": catalog,
+        "catalog_label": catalog_info["label"],
+        "synthetic": catalog_info["synthetic"] or any("synthetic" in p.parts for p in selected_files),
         "wage_source": next(iter({src for _, src in wages.values()}), ""),
         "material_source": ", ".join(sorted({src for _, src in mats.values()})),
         "tool_rate": TOOL_RATE,
@@ -287,16 +321,18 @@ def _history() -> list[dict]:
     return [json.loads(ln) for ln in p.read_text(encoding="utf-8").splitlines() if ln.strip()]
 
 
-def memory() -> dict:
+def memory(catalog: str = "rail") -> dict:
     """항목명(+규격) → 공종 코드. 과거 검토에서 쓴 매칭을 다시 쓴다 (나중 기록이 우선)."""
-    return {h["key"]: h["code"] for h in _history() if h.get("code")}
+    return {h["key"]: h["code"] for h in _history()
+            if h.get("code") and h.get("catalog", "rail") == catalog}
 
 
-def trends(vendor: str | None = None, exclude: str | None = None) -> list[dict]:
+def trends(vendor: str | None = None, exclude: str | None = None, catalog: str = "rail") -> list[dict]:
     """공종별(업체 지정 시 그 업체만) 업체/기준 비율 평균. 과거 견적 경향. exclude: 뺄 검토 id(방금 한 검토 자신)."""
     acc: dict[tuple, list[float]] = {}
     for h in _history():
-        if h.get("ratio") is None or (vendor and h["vendor"] != vendor) or (exclude and h.get("review") == exclude):
+        if (h.get("ratio") is None or h.get("catalog", "rail") != catalog
+                or (vendor and h["vendor"] != vendor) or (exclude and h.get("review") == exclude)):
             continue
         acc.setdefault((h["vendor"], h["code"], h["std_name"]), []).append(h["ratio"])
     return [{"vendor": v, "code": c, "std_name": n, "count": len(rs), "avg_pct": round((sum(rs) / len(rs) - 1) * 100, 1)}
@@ -304,14 +340,16 @@ def trends(vendor: str | None = None, exclude: str | None = None) -> list[dict]:
 
 
 def review(path: Path, vendor: str, tol: float = 0.10, llm=None, year: int | None = None, title: str | None = None,
-           diesel: float | None = None) -> dict:
-    stds, info = load_standards(year, diesel=diesel)
+           diesel: float | None = None, catalog: str = "rail") -> dict:
+    stds, info = load_standards(year, diesel=diesel, catalog=catalog)
     if not stds:
-        raise ValueError("품셈 기준 자료(pumsem_<연도>.csv)가 없습니다. 자료실에 품셈·노임·자재 단가표를 올려 주세요.")
-    items = review_items(read_quote(path), stds, tol, llm, memory())
+        directory = _catalog_info(catalog)["directories"][0]
+        expected = "Data/raw/" + "/".join((*directory, "pumsem_<연도>.csv"))
+        raise ValueError(f"{expected} 품셈 기준 자료가 없습니다. 품셈·노임·자재 단가표를 확인해 주세요.")
+    items = review_items(read_quote(path), stds, tol, llm, memory(catalog))
     if not items:
         raise ValueError("견적서에서 금액이 있는 항목을 찾지 못했습니다.")
-    past = {(t["code"]): t for t in trends(vendor)}
+    past = {(t["code"]): t for t in trends(vendor, catalog=catalog)}
     for r in items:
         if r.get("code") in past:
             r["vendor_trend"] = past[r["code"]]
@@ -319,7 +357,7 @@ def review(path: Path, vendor: str, tol: float = 0.10, llm=None, year: int | Non
     total, std_total = sum(r["amount"] for r in items), sum(r["std_amount"] for r in compared)
     res = {
         "id": uuid.uuid4().hex, "date": date.today().isoformat(), "vendor": vendor, "title": title or path.stem,
-        "tolerance": tol, "standard": info, "items": items,
+        "catalog": catalog, "tolerance": tol, "standard": info, "items": items,
         "summary": {
             "count": len(items), "amount": round(total), "compared_amount": round(sum(r["amount"] for r in compared)),
             "std_amount": round(std_total),
@@ -331,7 +369,8 @@ def review(path: Path, vendor: str, tol: float = 0.10, llm=None, year: int | Non
     with (estimates_dir() / "history.jsonl").open("a", encoding="utf-8") as f:
         for r in items:
             f.write(json.dumps({
-                "date": res["date"], "vendor": vendor, "review": res["id"], "key": _norm(r["name"] + (r.get("spec") or "")),
+                "date": res["date"], "vendor": vendor, "review": res["id"], "catalog": catalog,
+                "key": _norm(r["name"] + (r.get("spec") or "")),
                 "code": r.get("code"), "std_name": r.get("std_name"),
                 "ratio": round(r["amount"] / r["std_amount"], 4) if r.get("std_amount") else None,
             }, ensure_ascii=False) + "\n")
@@ -360,6 +399,7 @@ def won(v) -> str:
 def report_markdown(res: dict) -> str:
     """실정보고서 본문. 표·수치는 검토 결과 그대로 옮긴다(LLM을 거치지 않음)."""
     s, std, tol = res["summary"], res["standard"], res["tolerance"]
+    catalog_note = " (가상 기준 자료)" if std.get("synthetic") else ""
     over = [r for r in res["items"] if r["verdict"] == "과다"]
     under = [r for r in res["items"] if r["verdict"] == "과소"]
     check = [r for r in res["items"] if r["verdict"] in ("물량 확인 필요", "매칭 실패")]
@@ -368,7 +408,8 @@ def report_markdown(res: dict) -> str:
         "## 1. 검토 개요",
         f"- 업체: {res['vendor']}",
         f"- 견적 금액: {won(s['amount'])}원 ({s['count']}개 항목)",
-        f"- 검토 기준: {std['year']}년 표준품셈, 노임 {std['wage_source']}, 자재 {std['material_source']}, 공구손료 노무비의 {std['tool_rate'] * 100:g}%"
+        f"- 검토 기준: {std.get('catalog_label', '표준품셈')} {std['year']}년 표준품셈{catalog_note}, "
+        f"노임 {std['wage_source']}, 자재 {std['material_source']}, 공구손료 노무비의 {std['tool_rate'] * 100:g}%"
         + (f", 경유 {std['diesel']:,.0f}원/ℓ({std.get('diesel_source', '')})" if std.get("diesel") else ""),
         f"- 적정 판단 범위: 품셈 기준 대비 ±{tol * 100:g}%",
         "## 2. 검토 결과",

@@ -86,7 +86,7 @@ function render(r) {
       <div class="card kpi"><small>기준 대비</small><strong>${pct(s.pct)}</strong></div>
       <div class="card kpi"><small>과다 / 과소 / 확인 필요</small><strong>${v["과다"]} / ${v["과소"]} / ${v["물량 확인 필요"] + v["매칭 실패"]}</strong></div>
     </div>
-    <p class="muted small">기준: ${r.standard.year}년 품셈 · 노임 ${esc(r.standard.wage_source)} · ${r.standard.diesel ? `경유 ${won(r.standard.diesel)}원/ℓ(${esc(r.standard.diesel_source)})` : "경유 단가 미입력"} · 적정 범위 ±${(r.tolerance * 100).toFixed(0)}%</p>
+    <p class="muted small">기준: ${esc(r.standard.catalog_label || "표준품셈")} · ${r.standard.year}년 · 노임 ${esc(r.standard.wage_source)} · 자재 ${esc(r.standard.material_source)} · ${r.standard.diesel ? `경유 ${won(r.standard.diesel)}원/ℓ(${esc(r.standard.diesel_source)})` : "경유 단가 미입력"} · 적정 범위 ±${(r.tolerance * 100).toFixed(0)}%${r.standard.synthetic ? " · 가상 기준 자료" : ""}</p>
     <div class="table-wrap"><table class="md-table est-table">
       <thead><tr><th>#</th><th>견적 항목</th><th>품셈 공종</th><th>수량</th><th>업체 금액</th><th>품셈 기준</th><th>차이</th><th>판정</th></tr></thead>
       <tbody>${rows}</tbody>

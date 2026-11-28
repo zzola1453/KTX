@@ -344,6 +344,7 @@ async def estimate_review(
     file: UploadFile = File(...), vendor: str = Form("미지정 업체", max_length=100), tolerance: float = Form(10, ge=0, le=100),
     title: str | None = Form(None, max_length=200),
     diesel: float | None = Form(None, gt=0, le=10000),  # 경유 원/ℓ (매주 바뀌어 검토 때 입력)
+    catalog: Literal["rail", "building"] = Form("rail"),
 ) -> dict:
     name, data = await _read_upload(file, {".xlsx", ".csv"})
     import tempfile
@@ -353,7 +354,8 @@ async def estimate_review(
         path.write_bytes(data)
         try:
             return await run_in_threadpool(
-                estimate.review, path, vendor.strip() or "미지정 업체", tolerance / 100, get_service().llm, None, title or Path(name).stem, diesel
+                estimate.review, path, vendor.strip() or "미지정 업체", tolerance / 100, get_service().llm, None,
+                title or Path(name).stem, diesel, catalog,
             )
         except ValueError as e:
             raise HTTPException(400, str(e)) from e
@@ -377,6 +379,7 @@ def estimate_report(rid: str) -> dict:
 async def estimate_auto(
     file: UploadFile = File(...), vendor: str = Form("미지정 업체", max_length=100), tolerance: float = Form(10, ge=0, le=100),
     title: str | None = Form(None, max_length=200), diesel: float | None = Form(None, gt=0, le=10000),
+    catalog: Literal["rail", "building"] = Form("rail"),
 ) -> EventSourceResponse:
     """견적서 한 번 올리면 검토 → 원인 분석(에이전트) → 실정보고서 초안까지 이어서 만든다.
     SSE: review(검토 결과) → step*(에이전트 도구 실행) → final(원인 분석) → report({id, title}) | error.
@@ -394,7 +397,7 @@ async def estimate_auto(
             with tempfile.TemporaryDirectory() as d:
                 path = Path(d) / name
                 path.write_bytes(data)
-                res = estimate.review(path, vendor, tolerance / 100, svc.llm, None, title or Path(name).stem, diesel)
+                res = estimate.review(path, vendor, tolerance / 100, svc.llm, None, title or Path(name).stem, diesel, catalog)
             yield {"event": "review", "data": json.dumps(res, ensure_ascii=False)}
             for ev in EstimateAgent(svc.llm, svc.retriever).run(res):
                 yield {"event": ev["type"], "data": json.dumps(ev, ensure_ascii=False)}
@@ -431,5 +434,7 @@ def estimate_agent(rid: str) -> EventSourceResponse:
 
 
 @app.get("/estimate/trends")
-def estimate_trends(vendor: str | None = Query(None, max_length=100)) -> list[dict]:
-    return estimate.trends(vendor)
+def estimate_trends(
+    vendor: str | None = Query(None, max_length=100), catalog: Literal["rail", "building"] = Query("rail"),
+) -> list[dict]:
+    return estimate.trends(vendor, catalog=catalog)
