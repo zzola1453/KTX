@@ -164,7 +164,7 @@ def test_building_catalog_is_selected_without_replacing_rail_standards(tmp_path,
     assert set(rail_stds) == {"T-1", "C-1"}
     assert res["catalog"] == "building"
     assert res["standard"]["catalog_label"] == "건축"
-    assert res["standard"]["synthetic"] is False  # pumsem/building은 실제 기준 자리
+    assert res["standard"]["synthetic"] is True  # 가상 출처가 기준 정보에 표시된다
     assert res["items"][0]["std_name"].startswith("도막방수")
     assert res["items"][0]["verdict"] == "적정"
     history = [json.loads(line) for line in (tmp_path / "est" / "history.jsonl").read_text(encoding="utf-8").splitlines()]
@@ -184,20 +184,21 @@ def test_catalog_matching_memory_and_trends_are_isolated(monkeypatch):
     assert {row["code"] for row in e.trends(catalog="building")} == {"B-1"}
 
 
-def test_real_building_catalog_prices_every_trade_and_matches_examples():
-    """실제 2026 표준품셈 타일·방수·칠공사(scripts/pumsem_building_2026.py): 모든 직종에 노임이 있고, 예시 견적의 주요 공종이 매칭된다."""
+def test_building_demo_catalog_matches_bundled_examples():
+    """활성 건축 시연 기준은 예시 견적을 매칭하고 결과에 가상 기준임을 표시한다."""
     from pathlib import Path
 
     raw = Path(__file__).resolve().parents[1] / "Data" / "raw"
     stds, info = e.load_standards(root=raw, catalog="building")
-    assert info["synthetic"] is False and len(stds) >= 100
-    labor_missing = {m for s in stds.values() for m in s.missing if m.endswith(("공", "인부"))}
-    assert not labor_missing
-    assert all(s.basis.startswith("2026 건설공사 표준품셈") for s in stds.values())
-    rows = e.read_quote(raw / "synthetic" / "quotes" / "Q03_역사_옥상_방수_보수.xlsx")
-    codes = {r["name"]: r["code"] for r in e.review_items(rows, stds)}
-    assert codes["우레탄 도막방수"].startswith("BA6-2-1")
-    assert codes["실링재 충전"] == "BA6-6-1"
+    assert info["synthetic"] is True
+    for quote in (
+        "Q01_역사_화장실_개보수.xlsx",
+        "Q02_역사_대합실_내장_개선.xlsx",
+    ):
+        rows = e.read_quote(raw / "synthetic" / "quotes" / quote)
+        reviewed = e.review_items(rows, stds)
+        assert all(item["code"] and item["code"].startswith("B-DEMO-") for item in reviewed)
+        assert all(item["verdict"] != "매칭 실패" for item in reviewed)
 
 
 def test_building_catalog_falls_back_to_synthetic(tmp_path):

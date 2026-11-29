@@ -30,7 +30,7 @@ STANDARD_CATALOGS = {
         "synthetic": False,
     },
     "building": {
-        # 실제 2026 표준품셈 타일·방수·칠공사(scripts/pumsem_building_2026.py). 없으면 시연용 가상 기준
+        # Building sources can be replaced with verified rates; provenance is detected from the CSV source fields.
         "directories": (("pumsem", "building"), ("synthetic", "pumsem_building")),
         "label": "건축",
         "synthetic": False,
@@ -158,13 +158,17 @@ def load_standards(year: int | None = None, root: Path | None = None, diesel: fl
                 elif "경유 단가" not in s.missing:
                     s.missing.append("경유 단가")
     selected_files = [p for p in (pumsem_path, wages_path, materials_path) if p]
+    wage_source = next(iter({src for _, src in wages.values()}), "")
+    material_source = ", ".join(sorted({src for _, src in mats.values()}))
+    sources = [wage_source, material_source, *(s.basis for s in stds.values())]
     info = {
         "year": year,
         "catalog": catalog,
         "catalog_label": catalog_info["label"],
-        "synthetic": catalog_info["synthetic"] or any("synthetic" in p.parts for p in selected_files),
-        "wage_source": next(iter({src for _, src in wages.values()}), ""),
-        "material_source": ", ".join(sorted({src for _, src in mats.values()})),
+        "synthetic": catalog_info["synthetic"] or any("synthetic" in p.parts for p in selected_files)
+        or any("가상" in source for source in sources),
+        "wage_source": wage_source,
+        "material_source": material_source,
         "tool_rate": TOOL_RATE,
         "diesel": diesel, "diesel_source": diesel_src,
     }
