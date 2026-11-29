@@ -300,9 +300,9 @@ pytest
 | 자재·장비 단가 | `materials_<연도>.csv` | 자재, 규격, 단위, 단가, 구분, 출처 |
 
 - **철도·궤도 기준**: `Data/raw/pumsem/rail/`에 `pumsem_<연도>.csv`, `wages_<연도>.csv`, `materials_<연도>.csv`를 둡니다.
-- **건축 기준**: `Data/raw/pumsem/building/`에 같은 이름의 세 CSV를 둡니다. 두 기준은 별도로 연도를 고르고, 서로 섞이지 않습니다. 과거 철도 합성 기준(`Data/raw/synthetic/pumsem/`)은 철도 실제 기준이 없을 때만 fallback으로 사용합니다.
-- `Data/raw/synthetic/pumsem/*_2026.csv`는 철도용 가상 기준(21개 공종)이고, `Data/raw/pumsem/building/`은 건축 검토 데모용 합성 기준(36개 코드)입니다. `Data/raw/synthetic/quotes/`에는 두 분야의 예시 견적서가 있습니다.
-- **건축** 기준은 가상 품셈·노임·자재 단가이므로 실제 공사비 판단에 사용하면 안 됩니다. 결과와 보고서에 가상 기준 자료임을 표시합니다.
+- **건축 기준**: `Data/raw/pumsem/building/`에 같은 이름의 세 CSV를 둡니다(2026 표준품셈 타일·방수·칠공사 102개 공종, `python scripts/pumsem_building_2026.py`로 다시 만듦). 노임은 대한건설협회 2026 상반기 시중노임, 재료·장비 단가는 비어 있어 기준 금액은 노무비+공구손료입니다. 두 기준은 별도로 연도를 고르고, 서로 섞이지 않습니다. 과거 철도 합성 기준(`Data/raw/synthetic/pumsem/`)은 철도 실제 기준이 없을 때만 fallback으로 사용합니다.
+- `Data/raw/synthetic/pumsem/*_2026.csv`는 철도용 가상 기준(21개 공종)이고, `Data/raw/synthetic/pumsem_building/`은 건축 검토 데모용 합성 기준(36개 코드, 실제 건축 기준이 없을 때만 사용)입니다. `Data/raw/synthetic/quotes/`에는 두 분야의 예시 견적서가 있습니다.
+- **건축** 기준은 재료비가 빠진 노무비 기준이라, 재료를 포함한 견적 금액과 비교하면 과다로 나오기 쉽습니다. 재료 단가는 `materials_2026.csv`에 채우면 반영됩니다.
 - 검토할 때마다 항목별 업체/기준 비율을 `Data/using/estimates/history.jsonl`에 쌓습니다. 같은 업체·공종의 과거 평균(예: "이 업체 과거 3건 평균 +12%")을 함께 보여 주고, 한 번 매칭한 항목명은 다음 검토에서 같은 공종으로 잇습니다.
 - 확인할 것(코레일): 품셈을 엑셀로 받을 수 있는지(PDF뿐이면 표 추출이 필요), 노임·자재 단가 출처, 견적서 형식(스캔본이면 OCR 필요), 적정 허용 범위(기본 ±10%), 실정보고서 실제 양식(`F06_실정보고서.docx`를 Word로 바꾸면 됨).
 

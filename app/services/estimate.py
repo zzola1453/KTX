@@ -30,9 +30,10 @@ STANDARD_CATALOGS = {
         "synthetic": False,
     },
     "building": {
-        "directories": (("pumsem", "building"),),
+        # 실제 2026 표준품셈 타일·방수·칠공사(scripts/pumsem_building_2026.py). 없으면 시연용 가상 기준
+        "directories": (("pumsem", "building"), ("synthetic", "pumsem_building")),
         "label": "건축",
-        "synthetic": True,
+        "synthetic": False,
     },
 }
 

@@ -91,7 +91,7 @@ scripts/   ingest.py · ask.py · eval.py · eval_confusion.py · make_forms.py 
 eval/      qa_golden.jsonl · qa_confusion.jsonl · qa_synthetic.jsonl  (결과 → eval/results/)
 tests/     외부 서비스 없이 실행 (Retriever·LLM 가짜 객체)
 Data/
-├─ raw/        원본 (PDF, pumsem/{rail,building}, synthetic/{manuals,tables,forms,images,training,pumsem,quotes}, uploads/)
+├─ raw/        원본 (PDF, pumsem/{rail,building}, synthetic/{manuals,tables,forms,images,training,pumsem,pumsem_building,quotes}, uploads/)
 ├─ using/      생성물 — chunks.jsonl, bm25.pkl, figures/, sessions.db, audit.jsonl, feedback.jsonl,
 │              changes.json, reports/, estimates/   (git 미추적)
 ├─ review/     review.json — 사람이 한 검수 결과 (git 추적)

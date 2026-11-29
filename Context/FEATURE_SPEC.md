@@ -119,7 +119,7 @@
 - **기준 자료**: `pumsem_<연도>.csv`(공종별 노무·재료·경비 품) + `wages_<연도>.csv` + `materials_<연도>.csv`. 최신 연도 자동 선택, 재색인 불필요.
 - **처리**: 머리글 자동 인식 → 항목명 ↔ 품셈 공종 매칭(문자 bigram 후보 → 애매하면 LLM이 후보 중 선택, 이전 매칭 기억) → **금액은 코드가 계산**(공구손료 = 노무비 3%) → 1식 항목은 규격의 수량(L=…m 등)으로 분해 → 차이율로 적정/과다/과소 판정.
 - **출력**: 선택한 품셈 분야 기준 항목별 비교표, 분야별 업체·공종 경향(`/estimate/trends?catalog=`), F06 실정보고서 파일. 결과 `Data/using/estimates/<id>.json`, 이력 `history.jsonl`.
-- **기준 자료 격리**: 철도는 `Data/raw/pumsem/rail/`, 건축 시연은 `Data/raw/pumsem/building/`의 `pumsem_<연도>.csv` 계열(노임·자재 포함)을 사용한다. 건축 값은 합성 자료이며 결과에 시연용임을 표시한다.
+- **기준 자료 격리**: 철도는 `Data/raw/pumsem/rail/`, 건축은 `Data/raw/pumsem/building/`(2026 표준품셈 타일·방수·칠공사, 노무비 기준)을 사용하고, 없으면 `Data/raw/synthetic/pumsem_building/`의 시연용 합성 자료를 쓴다(결과에 가상 기준 표시).
 
 ### F-14 관리자 통계
 

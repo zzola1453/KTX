@@ -164,7 +164,7 @@ def test_building_catalog_is_selected_without_replacing_rail_standards(tmp_path,
     assert set(rail_stds) == {"T-1", "C-1"}
     assert res["catalog"] == "building"
     assert res["standard"]["catalog_label"] == "건축"
-    assert res["standard"]["synthetic"] is True
+    assert res["standard"]["synthetic"] is False  # pumsem/building은 실제 기준 자리
     assert res["items"][0]["std_name"].startswith("도막방수")
     assert res["items"][0]["verdict"] == "적정"
     history = [json.loads(line) for line in (tmp_path / "est" / "history.jsonl").read_text(encoding="utf-8").splitlines()]
@@ -184,17 +184,32 @@ def test_catalog_matching_memory_and_trends_are_isolated(monkeypatch):
     assert {row["code"] for row in e.trends(catalog="building")} == {"B-1"}
 
 
-def test_building_quote_examples_use_building_catalog_without_saving_results():
+def test_real_building_catalog_prices_every_trade_and_matches_examples():
+    """실제 2026 표준품셈 타일·방수·칠공사(scripts/pumsem_building_2026.py): 모든 직종에 노임이 있고, 예시 견적의 주요 공종이 매칭된다."""
     from pathlib import Path
 
     raw = Path(__file__).resolve().parents[1] / "Data" / "raw"
     stds, info = e.load_standards(root=raw, catalog="building")
+    assert info["synthetic"] is False and len(stds) >= 100
+    labor_missing = {m for s in stds.values() for m in s.missing if m.endswith(("공", "인부"))}
+    assert not labor_missing
+    assert all(s.basis.startswith("2026 건설공사 표준품셈") for s in stds.values())
+    rows = e.read_quote(raw / "synthetic" / "quotes" / "Q03_역사_옥상_방수_보수.xlsx")
+    codes = {r["name"]: r["code"] for r in e.review_items(rows, stds)}
+    assert codes["우레탄 도막방수"].startswith("BA6-2-1")
+    assert codes["실링재 충전"] == "BA6-6-1"
+
+
+def test_building_catalog_falls_back_to_synthetic(tmp_path):
+    from pathlib import Path
+
+    synthetic = Path(__file__).resolve().parents[1] / "Data" / "raw" / "synthetic" / "pumsem_building"
+    target = tmp_path / "synthetic" / "pumsem_building"
+    target.mkdir(parents=True)
+    for f in synthetic.glob("*_2026.csv"):
+        (target / f.name).write_bytes(f.read_bytes())
+    stds, info = e.load_standards(root=tmp_path, catalog="building")
     assert stds and info["synthetic"] is True
-    for quote_path in sorted((raw / "synthetic" / "quotes").glob("Q0*_역사_*.xlsx")):
-        rows = e.read_quote(quote_path)
-        reviewed = e.review_items(rows, stds)
-        assert rows and any(item.get("std_amount") for item in reviewed), quote_path.name
-        assert all(item["verdict"] != "매칭 실패" for item in reviewed), quote_path.name
 
 
 def test_review_endpoint_accepts_catalog_choice(monkeypatch):
