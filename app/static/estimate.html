@@ -23,6 +23,13 @@
       <p class="lead">업체 견적서(엑셀·CSV)를 올리면 항목마다 표준품셈 기준 금액을 계산해 비교하고, 1식 항목은 재료비·노무비·경비로 나눕니다. 결과는 실정보고서 초안으로 만들 수 있습니다.</p>
       <form class="card est-form" id="estForm">
         <label class="field">견적서 파일 (.xlsx, .csv)<input type="file" name="file" accept=".xlsx,.csv" required></label>
+        <label class="field">품셈 기준
+          <select name="catalog">
+            <option value="rail">철도·궤도</option>
+            <option value="building">건축</option>
+          </select>
+          <span class="hint">건축 기준은 가상 품셈·노임·자재 단가를 사용하며, 실제 공사비 판단에 사용할 수 없습니다.</span>
+        </label>
         <div class="field-row">
           <label class="field">업체명<input name="vendor" maxlength="100" placeholder="(주)○○건설" required><span class="hint">같은 업체의 과거 견적과 비교할 때 씁니다.</span></label>
           <label class="field">적정 범위 (±%)<input name="tolerance" type="number" min="0" max="100" step="1" value="10" required><span class="hint">기본 10%. 품셈 기준 금액의 ±10% 안이면 적정, 넘으면 과다·과소입니다.</span></label>
@@ -34,7 +41,8 @@
         <label class="check-row"><input type="checkbox" id="autoAll" checked> 원인 분석과 실정보고서 초안까지 한 번에 만들기</label>
         <p class="hint check-hint">끄면 판정표까지만 만들고, 원인 분석·보고서는 결과 화면의 버튼으로 따로 실행합니다.</p>
         <button type="submit" class="btn" id="estBtn">검토하기</button>
-        <p class="muted small">예시 견적서 (가상): <a href="/files/synthetic/quotes/Q01_한빛궤도_궤도보수.xlsx" download>Q01 궤도 보수</a> · <a href="/files/synthetic/quotes/Q02_대성전기_전차선.xlsx" download>Q02 전차선</a> · <a href="/files/synthetic/quotes/Q03_새솔레일_궤도유지보수.xlsx" download>Q03 궤도 유지보수 (실제 품셈 공종)</a></p>
+        <p class="muted small">예시 견적서 (가상): 철도 <a href="/files/synthetic/quotes/Q01_한빛궤도_궤도보수.xlsx" download>Q01 궤도 보수</a> · <a href="/files/synthetic/quotes/Q02_대성전기_전차선.xlsx" download>Q02 전차선</a> · <a href="/files/synthetic/quotes/Q03_새솔레일_궤도유지보수.xlsx" download>Q03 궤도 유지보수</a>
+          <br>건축 <a href="/files/synthetic/quotes/Q01_역사_화장실_개보수.xlsx" download>Q01 화장실 개보수</a> · <a href="/files/synthetic/quotes/Q02_역사_대합실_내장_개선.xlsx" download>Q02 대합실 내장 개선</a> · <a href="/files/synthetic/quotes/Q03_역사_옥상_방수_보수.xlsx" download>Q03 옥상 방수 보수</a></p>
       </form>
       <section id="estResult"></section>
     </div>

@@ -11,12 +11,14 @@ def write(p, text):
 
 
 def standards(tmp_path):
-    write(tmp_path / "wages_2026.csv", "직종,단가,출처\n궤도공,200000,노임\n보통인부,100000,노임\n")
-    write(tmp_path / "materials_2026.csv", "자재,규격,단위,단가,출처\n레일,50kgN,m,100000,자재\n굴삭기,0.7m3,hr,50000,장비\n")
-    write(tmp_path / "pumsem_2026.csv", "코드,공종,규격,단위,구분,항목,항목규격,수량,근거\n"
+    rail = tmp_path / "pumsem" / "rail"
+    rail.mkdir(parents=True, exist_ok=True)
+    write(rail / "wages_2026.csv", "직종,단가,출처\n궤도공,200000,노임\n보통인부,100000,노임\n")
+    write(rail / "materials_2026.csv", "자재,규격,단위,단가,출처\n레일,50kgN,m,100000,자재\n굴삭기,0.7m3,hr,50000,장비\n")
+    write(rail / "pumsem_2026.csv", "코드,공종,규격,단위,구분,항목,항목규격,수량,근거\n"
           "T-1,레일 교환,50kgN,m,노무,궤도공,,0.1,제1절\nT-1,레일 교환,50kgN,m,노무,보통인부,,0.1,제1절\n"
           "T-1,레일 교환,50kgN,m,재료,레일,50kgN,1,제1절\nC-1,터파기,굴삭기,m3,경비,굴삭기,0.7m3,0.1,제2절\n")
-    write(tmp_path / "pumsem_2025.csv", "코드,공종,규격,단위,구분,항목,항목규격,수량,근거\n")  # 최신 연도(2026)를 써야 한다
+    write(rail / "pumsem_2025.csv", "코드,공종,규격,단위,구분,항목,항목규격,수량,근거\n")  # 최신 연도(2026)를 써야 한다
     return e.load_standards(root=tmp_path)
 
 
@@ -88,11 +90,12 @@ def test_docx_loader_reads_paragraphs_and_tables(tmp_path):
 
 def test_blank_price_is_missing_and_item_tool_rate_and_real_over_synthetic(tmp_path):
     syn = tmp_path / "synthetic"
-    syn.mkdir()
+    syn = syn / "pumsem"
+    syn.mkdir(parents=True)
     write(syn / "wages_2026.csv", "직종,단가,출처\n궤도공,999999,가상\n")
     write(syn / "pumsem_2026.csv", "코드,공종,규격,단위,구분,항목,항목규격,수량,근거\nX-1,가상,,m,노무,궤도공,,1,가상\n")
-    real = tmp_path / "pumsem"
-    real.mkdir()
+    real = tmp_path / "pumsem" / "rail"
+    real.mkdir(parents=True)
     write(real / "wages_2026.csv", "직종,단가,출처\n궤도공,200000,노임\n보통인부,,노임\n")  # 보통인부는 단가 칸이 빔
     write(real / "pumsem_2026.csv", "코드,공종,규격,단위,구분,항목,항목규격,수량,근거,공구손료율\n"
           "R-1,분기기교환,#8,틀,노무,궤도공,,1,2-2-9,0.02\nR-1,분기기교환,#8,틀,노무,보통인부,,1,2-2-9,0.02\n")
@@ -121,10 +124,12 @@ def test_machine_fixed_cost_and_fuel_use_without_diesel_price():
 
 
 def test_diesel_price_given_at_review_time(tmp_path):
-    write(tmp_path / "wages_2026.csv", "직종,단가,출처\n궤도공,200000,노임\n")
-    write(tmp_path / "materials_2026.csv", "자재,규격,단위,단가,구분,출처,연료(ℓ/hr)\n"
+    rail = tmp_path / "pumsem" / "rail"
+    rail.mkdir(parents=True)
+    write(rail / "wages_2026.csv", "직종,단가,출처\n궤도공,200000,노임\n")
+    write(rail / "materials_2026.csv", "자재,규격,단위,단가,구분,출처,연료(ℓ/hr)\n"
           "굴착기,0.2㎥,hr,50000,경비,계산,5.8\n경유,,ℓ,,연료,매주,\n")
-    write(tmp_path / "pumsem_2026.csv", "코드,공종,규격,단위,구분,항목,항목규격,수량,근거\n"
+    write(rail / "pumsem_2026.csv", "코드,공종,규격,단위,구분,항목,항목규격,수량,근거\n"
           "G-1,자갈철거,,m3,노무,궤도공,,0.1,제1절\nG-1,자갈철거,,m3,경비,굴착기,0.2㎥,0.1,제1절\n")
     stds, info = e.load_standards(root=tmp_path)  # 경유 단가 없음 → 0원으로 넣지 않고 빠진 항목
     assert stds["G-1"].missing == ["경유 단가"] and info["diesel"] is None
@@ -132,6 +137,84 @@ def test_diesel_price_given_at_review_time(tmp_path):
     g = stds["G-1"]
     assert g.missing == [] and info["diesel_source"] == "검토 시 입력"
     assert g.expense == 20000 * e.TOOL_RATE + 0.1 * 50000 + 0.1 * 5.8 * 1500  # 공구손료 + 장비 고정분 + 연료
-    write(tmp_path / "materials_2026.csv", "자재,규격,단위,단가,구분,출처,연료(ℓ/hr)\n"
+    write(rail / "materials_2026.csv", "자재,규격,단위,단가,구분,출처,연료(ℓ/hr)\n"
           "굴착기,0.2㎥,hr,50000,경비,계산,5.8\n경유,,ℓ,1600,연료,매주,\n")
     assert e.load_standards(root=tmp_path)[1]["diesel_source"] == "단가표 기본값"  # 입력이 없으면 단가표 값
+
+
+def test_building_catalog_is_selected_without_replacing_rail_standards(tmp_path, monkeypatch):
+    rail_stds, _ = standards(tmp_path)
+    building_root = tmp_path / "pumsem" / "building"
+    building_root.mkdir(parents=True)
+    write(building_root / "wages_2026.csv", "직종,단가,단위,출처\n방수공,200000,원/일,가상\n")
+    write(building_root / "materials_2026.csv", "자재,규격,단위,단가,구분,출처\n"
+          "방수재,기본,m2,10000,재료,가상\n")
+    write(building_root / "pumsem_2026.csv", "코드,공종,규격,단위,구분,항목,항목규격,수량,근거\n"
+          "B-1,도막방수,바닥,m2,노무,방수공,,0.1,가상\n"
+          "B-1,도막방수,바닥,m2,재료,방수재,기본,1,가상\n")
+    monkeypatch.setattr(e, "estimates_dir", lambda: tmp_path / "est")
+    load = e.load_standards
+    monkeypatch.setattr(e, "load_standards",
+                        lambda year=None, root=None, diesel=None, catalog="rail": load(
+                            year, root=tmp_path, diesel=diesel, catalog=catalog))
+    quote = write(tmp_path / "building_quote.csv", "품명,규격,단위,수량,단가,금액\n"
+                 "도막방수,바닥,m2,2,30600,61200\n")
+
+    res = e.review(quote, "가나건설", catalog="building")
+    assert set(rail_stds) == {"T-1", "C-1"}
+    assert res["catalog"] == "building"
+    assert res["standard"]["catalog_label"] == "건축"
+    assert res["standard"]["synthetic"] is True
+    assert res["items"][0]["std_name"].startswith("도막방수")
+    assert res["items"][0]["verdict"] == "적정"
+    history = [json.loads(line) for line in (tmp_path / "est" / "history.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert history[0]["catalog"] == "building"
+
+
+def test_catalog_matching_memory_and_trends_are_isolated(monkeypatch):
+    history = [
+        {"key": "item", "code": "R-1", "catalog": "rail", "vendor": "가나", "std_name": "철도", "ratio": 1.1},
+        {"key": "item", "code": "B-1", "catalog": "building", "vendor": "가나", "std_name": "건축", "ratio": 1.2},
+        {"key": "legacy", "code": "R-2", "vendor": "가나", "std_name": "구형 철도 기록", "ratio": 1.05},
+    ]
+    monkeypatch.setattr(e, "_history", lambda: history)
+    assert e.memory("rail") == {"item": "R-1", "legacy": "R-2"}
+    assert e.memory("building") == {"item": "B-1"}
+    assert {row["code"] for row in e.trends(catalog="rail")} == {"R-1", "R-2"}
+    assert {row["code"] for row in e.trends(catalog="building")} == {"B-1"}
+
+
+def test_building_quote_examples_use_building_catalog_without_saving_results():
+    from pathlib import Path
+
+    raw = Path(__file__).resolve().parents[1] / "Data" / "raw"
+    stds, info = e.load_standards(root=raw, catalog="building")
+    assert stds and info["synthetic"] is True
+    for quote_path in sorted((raw / "synthetic" / "quotes").glob("Q0*_역사_*.xlsx")):
+        rows = e.read_quote(quote_path)
+        reviewed = e.review_items(rows, stds)
+        assert rows and any(item.get("std_amount") for item in reviewed), quote_path.name
+        assert all(item["verdict"] != "매칭 실패" for item in reviewed), quote_path.name
+
+
+def test_review_endpoint_accepts_catalog_choice(monkeypatch):
+    from types import SimpleNamespace
+
+    from fastapi.testclient import TestClient
+
+    import app.main as main
+
+    monkeypatch.setattr(main, "get_service", lambda: SimpleNamespace(llm=None))
+    monkeypatch.setattr(
+        main.estimate, "review",
+        lambda path, vendor, tol, llm, year, title, diesel, catalog: {"catalog": catalog},
+    )
+    quote = "품명,단위,수량,금액\n도막방수,m2,1,100\n".encode("utf-8-sig")
+    with TestClient(main.app) as client:
+        response = client.post(
+            "/estimate/review",
+            data={"catalog": "building"},
+            files={"file": ("quote.csv", quote, "text/csv")},
+        )
+    assert response.status_code == 200
+    assert response.json() == {"catalog": "building"}

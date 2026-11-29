@@ -16,9 +16,11 @@ class ScriptedLLM:
         self.actions = list(actions)
         self.final = final
         self.calls = 0
+        self.inputs = []
 
     def chat(self, messages, format=None):
         self.calls += 1
+        self.inputs.append({"messages": [dict(m) for m in messages], "format": format})
         if format is None:
             return self.final
         return json.dumps(self.actions.pop(0)) if self.actions else json.dumps({"tool": "finish"})
@@ -57,6 +59,45 @@ def test_agent_runs_chosen_tools_and_fills_missing_minimum(review):
     # #2·#4는 LLM 설명이 없어 코드 문장으로 채움, 물량·작업 내용은 업체 질문으로
     assert [ln[:4] for ln in final["analysis"]] == ["- #1", "- #2", "- #4"]
     assert any(q.startswith("#2 ") for q in final["questions"]) and any(q.startswith("#4 ") for q in final["questions"])
+
+
+@pytest.mark.parametrize(
+    ("invalid_action", "correction"),
+    [
+        ({"tool": "breakdown"}, "item 번호"),
+        ({"tool": "search_manual", "query": "  "}, "query"),
+    ],
+)
+def test_invalid_tool_arguments_are_corrected_then_auto_filled(review, invalid_action, correction):
+    llm = ScriptedLLM([invalid_action, {"tool": "finish"}])
+    events = run(ea.EstimateAgent(llm), review)
+    steps = [event for event in events if event["type"] == "step"]
+    correction_message = llm.inputs[1]["messages"][-1]["content"]
+
+    assert correction in correction_message
+    if correction == "item 번호":
+        assert "#1, #2, #4" in correction_message
+    assert not any("item(항목 번호)이 필요함" in event["observation"] for event in steps)
+    assert any(step["tool"] == "breakdown" and step["item"] == 1 and step["auto"] for step in steps)
+    assert any(step["tool"] == "alternatives" and step["item"] == 4 and step["auto"] for step in steps)
+    schema = llm.inputs[0]["format"]
+    assert any(
+        "breakdown" in branch["properties"]["tool"]["enum"] and "item" in branch["required"]
+        for branch in schema["anyOf"]
+    )
+    assert any(
+        "search_manual" in branch["properties"]["tool"]["enum"] and "query" in branch["required"]
+        for branch in schema["anyOf"]
+    )
+
+
+@pytest.mark.parametrize(
+    ("number", "message"),
+    [(99, "유효한 item 번호"), (3, "조사 대상"), (True, "유효한 item 번호")],
+)
+def test_action_validation_rejects_invalid_item_numbers(number, message):
+    error = ea.action_error({"tool": "breakdown", "item": number}, 4, [0, 1, 3])
+    assert error is not None and message in error
 
 
 def test_breakdown_numbers_come_from_code(review):
@@ -145,18 +186,27 @@ def test_auto_endpoint_review_agent_report_in_one_upload(tmp_path, monkeypatch):
 
     stds, info = standards(tmp_path)
     monkeypatch.setattr(e, "estimates_dir", lambda: tmp_path / "est")
-    monkeypatch.setattr(e, "load_standards", lambda year=None, root=None, **kw: (stds, info))
+    catalogs = []
+
+    def load_selected_standards(year=None, root=None, diesel=None, catalog="rail"):
+        catalogs.append(catalog)
+        return stds, {**info, "catalog": catalog, "catalog_label": e.STANDARD_CATALOGS[catalog]["label"],
+                      "synthetic": catalog == "building"}
+
+    monkeypatch.setattr(e, "load_standards", load_selected_standards)
     monkeypatch.setattr(report, "reports_dir", lambda: tmp_path / "reports")
     llm = ScriptedLLM([{"tool": "breakdown", "item": 1}], final="- #1 레일 교환: 품셈 대비 +14.6% 과다 → 근거 요청")
     monkeypatch.setattr(main, "get_service", lambda: SimpleNamespace(llm=llm, retriever=None))
     quote = "품명,규격,단위,수량,단가,금액\n레일 교환,50kgN,m,10,150000,1500000\n".encode("utf-8-sig")
     with TestClient(main.app) as c:
-        body = c.post("/estimate/auto", data={"vendor": "가나건설", "tolerance": "10"},
+        body = c.post("/estimate/auto", data={"vendor": "가나건설", "tolerance": "10", "catalog": "building"},
                       files={"file": ("q.csv", quote, "text/csv")}).text
         events = [ln[7:] for ln in body.splitlines() if ln.startswith("event: ")]
         assert events[0] == "review" and events[-1] == "report" and "final" in events and "error" not in events
         rid = json.loads([ln[6:] for ln in body.splitlines() if ln.startswith("data: ")][-1])["id"]
         md = c.get(f"/reports/{rid}/md").text
+    assert catalogs == ["building", "building"]
+    assert "검토 기준: 건축" in md and "가상 기준 자료" in md
     assert "항목별 원인 분석" in md and "+14.6%" in md  # 에이전트 결과가 보고서에 들어감
 
 

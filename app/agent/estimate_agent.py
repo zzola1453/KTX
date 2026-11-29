@@ -23,6 +23,8 @@ log = logging.getLogger(__name__)
 MAX_STEPS = 8
 WEAK_MATCH = {"유사도", "LLM", "실패"}
 TOOLS = ("breakdown", "alternatives", "vendor_history", "search_manual", "ask_user", "finish")
+ITEM_TOOLS = ("breakdown", "alternatives", "vendor_history", "ask_user")
+QUERY_TOOLS = ("search_manual", "ask_user")
 TOOL_LABEL = {
     "breakdown": "단가 분해", "alternatives": "다른 공종 후보", "vendor_history": "업체 이력",
     "search_manual": "매뉴얼 검색", "ask_user": "업체 확인 질문", "finish": "조사 종료",
@@ -31,10 +33,25 @@ ACTION_SCHEMA = {
     "type": "object",
     "properties": {
         "tool": {"type": "string", "enum": list(TOOLS)},
-        "item": {"type": "integer"},
-        "query": {"type": "string"},
+        "item": {"type": "integer", "minimum": 1},
+        "query": {"type": "string", "minLength": 1},
     },
     "required": ["tool"],
+    "anyOf": [
+        {
+            "properties": {"tool": {"enum": ["breakdown", "alternatives", "vendor_history"]}},
+            "required": ["item"],
+        },
+        {
+            "properties": {"tool": {"enum": ["search_manual"]}},
+            "required": ["query"],
+        },
+        {
+            "properties": {"tool": {"enum": ["ask_user"]}},
+            "required": ["item", "query"],
+        },
+        {"properties": {"tool": {"enum": ["finish"]}}},
+    ],
 }
 
 SYSTEM = """너는 철도 시설 공사 견적 검토를 돕는 분석가다. 항목별 판정(과다·과소·물량 확인 필요·매칭 실패)은 이미 코드가 표준품셈으로 계산했다.
@@ -48,7 +65,7 @@ SYSTEM = """너는 철도 시설 공사 견적 검토를 돕는 분석가다. �
 - ask_user(item, query): 물량·작업 범위처럼 자료로 확인할 수 없는 것을 업체에 물을 질문으로 남긴다.
 - finish: 조사가 충분하면 끝낸다.
 
-규칙: item은 항목 번호(#). 같은 도구를 같은 항목에 두 번 쓰지 않는다. 금액을 직접 계산하지 않는다."""
+규칙: item은 1부터 시작하는 항목 번호(#)다. breakdown·alternatives·vendor_history·ask_user에는 조사 대상 항목의 item을 반드시 넣고, search_manual·ask_user에는 query를 반드시 넣는다. 같은 도구를 같은 항목에 두 번 쓰지 않는다. 금액을 직접 계산하지 않는다."""
 
 FINAL_PROMPT = """위 조사 결과만 근거로, 판정이 '적정'이 아닌 항목마다 원인과 조치를 한 줄씩 쓰세요.
 형식: - #번호 항목명: 판정과 품셈 대비 비율, 가장 유력한 원인 하나 → 조치(업체에 요청할 것)
@@ -74,6 +91,22 @@ def flagged(res: dict) -> list[int]:
 
 def required_tool(it: dict) -> str:
     return "breakdown" if it.get("code") else "alternatives"
+
+
+def action_error(action: dict, item_count: int, targets: list[int]) -> str | None:
+    tool = action["tool"]
+    if tool in ITEM_TOOLS:
+        number = action.get("item")
+        allowed = ", ".join(f"#{i + 1}" for i in targets)
+        if type(number) is not int or not 1 <= number <= item_count:
+            return f"{tool}에는 유효한 item 번호가 필요합니다. 조사 대상 {allowed} 중 하나를 정수로 지정하세요."
+        if number - 1 not in targets:
+            return f"#{number}은 조사 대상이 아닙니다. 조사 대상 {allowed} 중에서 선택하세요."
+    if tool in QUERY_TOOLS:
+        query = action.get("query")
+        if not isinstance(query, str) or not query.strip():
+            return f"{tool}에는 비어 있지 않은 query가 필요합니다."
+    return None
 
 
 class EstimateAgent:
@@ -140,7 +173,8 @@ class EstimateAgent:
         it = self.res["items"][i]
         if not it.get("code"):
             return f"#{i + 1} 공종 매칭이 없어 이력을 볼 수 없음"
-        rows = [t for t in est.trends(exclude=self.res["id"]) if t["code"] == it["code"]]
+        rows = [t for t in est.trends(exclude=self.res["id"], catalog=self.res.get("catalog", "rail"))
+                if t["code"] == it["code"]]
         if not rows:
             return f"#{i + 1} {it['std_name']}: 과거 견적 이력 없음"
         mine = [t for t in rows if t["vendor"] == self.res["vendor"]]
@@ -177,8 +211,10 @@ class EstimateAgent:
 
     # ── 루프 ──────────────────────────────────────────────────────────────
     def _run_tool(self, tool: str, i: int | None, query: str) -> str:
-        if tool in ("breakdown", "alternatives", "vendor_history") and i is None:
-            return "item(항목 번호)이 필요함"
+        if tool in ITEM_TOOLS and i is None:
+            return f"{tool}에는 item(항목 번호)이 필요함"
+        if i is not None and not 0 <= i < len(self.res["items"]):
+            return "유효하지 않은 항목 번호"
         if tool == "breakdown":
             return self._breakdown(i)
         if tool == "alternatives":
@@ -224,7 +260,8 @@ class EstimateAgent:
     def run(self, res: dict) -> Iterator[dict]:
         """이벤트: step(여러 번) → final. 결과는 res['agent']에 넣고 저장한다."""
         self.res = res
-        self.stds, _ = est.load_standards(res["standard"].get("year"), diesel=res["standard"].get("diesel"))
+        self.stds, _ = est.load_standards(
+            res["standard"].get("year"), diesel=res["standard"].get("diesel"), catalog=res.get("catalog", "rail"))
         self.questions: list[str] = []
         self.observations: list[str] = []
         self.steps: list[dict] = []
@@ -246,7 +283,19 @@ class EstimateAgent:
                 if failures >= 2:
                     break
                 continue
-            tool, query = a["tool"], (a.get("query") or "").strip()[:200]
+            error = action_error(a, len(res["items"]), targets)
+            if error:
+                failures += 1
+                messages.append({"role": "assistant", "content": json.dumps(a, ensure_ascii=False)})
+                messages.append({"role": "user", "content": f"도구 호출 형식 오류: {error} 다시 올바른 인자로 선택하세요."})
+                if failures >= 2:
+                    log.warning("에이전트가 잘못된 도구 인자를 반복 반환해 자동 조사로 전환: %s", error)
+                    break
+                continue
+            failures = 0
+            tool = a["tool"]
+            raw_query = a.get("query")
+            query = raw_query.strip()[:200] if isinstance(raw_query, str) else ""
             if tool == "finish":
                 break
             n = a.get("item")
