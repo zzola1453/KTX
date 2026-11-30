@@ -2,7 +2,7 @@
 
 제안서 「생성형 AI 기반 건축설비 긴급 보수 및 유지관리 지원 챗봇 구축」에서 시작했습니다. 지금은 **코레일 내부망에 설치해 현업 업무를 직접 처리하는 에이전트**를 목표로 합니다.
 **로컬 LLM(Ollama)** 이 사내 문서를 검색해 근거를 인용하며 답하고, 견적 검토와 보고서 작성 같은 반복 업무를 자동화합니다.
-외부 LLM API는 쓰지 않으며, 자료가 서버 밖으로 나가지 않습니다.
+기본 구성은 외부 LLM API를 사용하지 않고 자료를 서버 안에서 처리합니다. 외부 음성 합성 서비스(Typecast)를 선택하면 낭독 문장이 외부로 전송되므로 주의가 필요합니다.
 
 ## 추진 배경
 
@@ -18,6 +18,7 @@
 |---|---|---|
 | **견적 검토** (표준품셈 기준) | 업체 견적서(엑셀)를 올리면 항목별로 품셈 기준 금액과 비교해 과다·과소를 판정합니다. '1식' 항목은 품셈 비율로 분해하고, 실정보고서 초안까지 만듭니다. | **개발 완료** (가상 품셈 자료로 검증, [견적 검토](#견적-검토)) |
 | **보고서 작성 자동화** | 장애·사고 보고서, 사고 경위서, 점검일지, 작업계획서, 교대 인수인계서, 올린 문서의 검토보고서를 공문서 양식 Word 파일로 작성합니다. | **개발 완료** (현업 요청, 공문서 양식) |
+| **안전교육 브리핑** | 작업계획서와 위험성평가 코드를 검토하고, 안전 체크포인트·교육 대본·Word 자료·음성·슬라이드 영상을 만듭니다. | **개발 완료** (실제 위험성평가표·안전보건상 위험정보를 서버에 준비해야 함, [안전교육 브리핑](#안전교육-브리핑)) |
 | 매뉴얼·규정 질의응답 | 올린 문서를 검색해 근거 번호와 함께 답합니다. 근거가 없으면 "찾을 수 없음"으로 답합니다. | 개발 완료 |
 | 고장 대응 지원 | 고장코드 조회, 과거 유사 사례, 안전 경고, 현장 사진·음성 질문 | 개발 완료 |
 | 교육·훈련 | 상황 시나리오 훈련과 채점 | 개발 완료 |
@@ -43,6 +44,8 @@
 |---|---|---|
 | 채팅 | `/` | 질문 → 근거 인용 답변. "○○ 장애 보고서 작성해줘"처럼 요청하면 Word 보고서(F01~F05). 사고 어휘 없이 "○○ 계약 조건 요약 보고서 작성해줘"처럼 요약·검토를 청하면 검토보고서(F00) |
 | 견적 검토 | `/estimate` | 견적서 업로드 → 항목별 품셈 비교 표 → 실정보고서(F06) |
+| 안전교육 | `/briefing` | 작업계획서 확인·수정 → 위험요인·안전조치 검토 → 체크포인트·대본·음성·슬라이드 영상 |
+| 삽화 선택 | `/briefing/illust` | 안전교육 영상 카드에 쓸 코드별 삽화 후보 선택 |
 | 자료실 | `/library` | 자료 올리기·지우기(올린 파일만 색인), 양식·매뉴얼 미리보기 |
 | 훈련 | `/training` | 상황 시나리오 훈련 |
 | 관리 | `/admin` | 질문 통계, 답변 피드백 |
@@ -58,6 +61,9 @@ Client ─ FastAPI ─┬─ POST /chat, /chat/stream
                   │     → 보고서 요청이면 공문서 양식(.docx)에 채워 저장
                   ├─ POST /library/upload   올린 파일 하나만 청킹·임베딩해 색인에 추가 (PDF·DOCX·XLSX·CSV·TXT·MD)
                   ├─ POST /estimate/review  견적서 → 품셈 공종 매칭(LLM은 후보 선택만) → 기준 금액 계산(코드) → 실정보고서
+                  ├─ POST /estimate/auto    검토 결과 → 견적 원인분석 에이전트 → F06 초안 (SSE)
+                  ├─ POST /briefing/read, /briefing/review
+                  │     작업계획서 → 위험성평가·사고사례 검토 → F07·음성·슬라이드 영상
                   └─ POST /ingest           Data/raw 전체 재색인
 ```
 
@@ -185,6 +191,7 @@ GPU VRAM에 맞춰 **한 줄을 골라** 받고, 같은 모델 이름을 `.env`�
 | 기능 | 설치 | 없으면 |
 |---|---|---|
 | 현장 사진 분석 | `ollama pull qwen2.5vl:7b` (6GB) | 사진은 무시하고 글로만 검색 (안내 문구 표시) |
+| 안전교육 작업계획서 읽기·검토 | `ollama pull qwen3.5:9b` | 모델이 없으면 브리핑 읽기·검토 불가 |
 | 서버 음성 인식 | `pip install -e ".[stt]"` → 첫 사용 때 whisper small(약 0.5GB) 자동 다운로드 | 브라우저 음성 인식으로 대체 (인터넷 필요) |
 
 Windows에서 Ollama를 WSL에 설치했다면 이 명령은 WSL 터미널에서 실행합니다.
@@ -200,10 +207,11 @@ Windows에서 Ollama를 WSL에 설치했다면 이 명령은 WSL 터미널에서
 conda를 쓴다면 venv 대신 `conda create -n ktx python=3.11 && conda activate ktx`.
 
 ```bash
-pip install -e ".[dev,stt]"                # stt: 서버 음성 인식. 재순위화까지 쓰려면 ".[dev,stt,rerank]" (torch 포함, 수 GB)
+pip install -e ".[dev,stt,briefing]"       # stt: 서버 음성 인식, briefing: 브리핑 영상·이미지 생성
 ```
 
 **`.env`를 만든 뒤 `LLM_MODEL`을 ③에서 받은 모델로 고칩니다.** `.env.example`의 기본값은 16GB GPU용 `qwen2.5:14b`입니다. Ollama·Qdrant 주소(`OLLAMA_URL`, `QDRANT_URL`)도 여기서 바꿉니다.
+재순위화까지 쓰려면 `pip install -e ".[dev,stt,briefing,rerank]"`를 실행합니다(`torch` 포함, 수 GB). 안전교육 브리핑의 기본 모델 이름은 `.env`의 `BRIEFING_VLM_MODEL`, `BRIEFING_LLM_MODEL`에서 바꿀 수 있습니다. MeloTTS 음성을 쓰려면 Windows에서 별도 Python 3.10 환경을 설치합니다: `powershell -ExecutionPolicy Bypass -File scripts\setup_tts.ps1` (GPU가 없으면 `-Cpu`). 별도 설치가 없으면 Windows 내장 SAPI 음성으로 대체합니다.
 
 ### ⑤ 색인 · ⑥ 실행
 
@@ -268,9 +276,18 @@ pytest
 | POST | `/handover` | 근무 중 질문·답변 → 교대 인수인계서(F05) |
 | GET | `/library/tree` | 자료실 목록 (매뉴얼·양식·표·올린 자료) |
 | POST / DELETE | `/library/upload` | 자료 올리기(multipart `file`, 그 파일만 색인) / 올린 자료 지우기(`?path=uploads/…`) |
+| GET / POST | `/library/review` | 자료·섹션별 검수 상태와 메모 조회·저장 |
 | POST | `/estimate/review` | multipart `file`(xlsx·csv), `vendor`, `tolerance`(%), `title` → 항목별 비교 결과 |
+| GET | `/estimate/review/{id}` | 견적 검토 결과 조회 |
+| POST | `/estimate/auto` | 검토 → 원인 분석 에이전트 → F06 실정보고서 초안까지 SSE로 실행 |
+| POST | `/estimate/review/{id}/agent` | 기존 검토 결과의 원인 분석 에이전트 실행 (SSE) |
 | POST | `/estimate/review/{id}/report` | 실정보고서(F06) 생성 → `{id, title}`, 파일은 `GET /reports/{id}/docx` |
 | GET | `/estimate/trends?vendor=` | 업체·공종별 과거 견적 경향 |
+| POST | `/briefing/read` | 작업계획서(PDF·사진·HWP/HWPX·TXT) 읽기 초안 |
+| POST | `/briefing/review` | 수정한 계획서 검토, 체크포인트·교육자료·미디어 생성 |
+| GET | `/briefing/history`, `/briefing/{id}/result`, `/briefing/{id}/status` | 교육 기록·검토 결과·미디어 생성 상태 |
+| GET / POST | `/briefing/{id}/{docx,wav,mp4,srt}`, `/briefing/{id}/media`, `/briefing/{id}/card/{n}` | 브리핑 파일 내려받기, 음성·영상 재생성, 카드 이미지 조회 |
+| GET / POST | `/briefing/codes`, `/briefing/illust/list`, `/briefing/illust/choose` | 위험성평가 코드·삽화 후보 조회 및 영상 삽화 선택 |
 | GET / POST | `/glossary`, `/training/scenarios`, `/training/grade`, `/feedback`, `/admin/stats`, `/stt` | 용어집, 훈련, 피드백, 관리 통계, 서버 음성 인식 |
 
 - `sources`에는 답변에서 `[n]`으로 **실제로 인용된** 근거만 들어갑니다(섹션 번호, 경로, 인쇄 쪽번호, 기관).
@@ -304,7 +321,27 @@ pytest
 - `Data/raw/synthetic/pumsem/*_2026.csv`는 철도용 가상 기준(21개 공종)이고, `Data/raw/synthetic/pumsem_building/`은 건축 검토 데모용 합성 기준(36개 코드, 실제 건축 기준이 없을 때만 사용)입니다. `Data/raw/synthetic/quotes/`에는 두 분야의 예시 견적서가 있습니다.
 - **건축** 기준은 재료비가 빠진 노무비 기준이라, 재료를 포함한 견적 금액과 비교하면 과다로 나오기 쉽습니다. 재료 단가는 `materials_2026.csv`에 채우면 반영됩니다.
 - 검토할 때마다 항목별 업체/기준 비율을 `Data/using/estimates/history.jsonl`에 쌓습니다. 같은 업체·공종의 과거 평균(예: "이 업체 과거 3건 평균 +12%")을 함께 보여 주고, 한 번 매칭한 항목명은 다음 검토에서 같은 공종으로 잇습니다.
+- 화면의 자동 검토를 사용하면 계산 결과를 바탕으로 에이전트가 단가 분해·대체 공종·업체 이력·매뉴얼을 조사하고, 확인이 필요한 항목은 업체 질문으로 정리합니다. 수치와 판정은 코드가 계산하며 원인 분석은 담당자 검토가 필요한 초안입니다.
 - 확인할 것(코레일): 품셈을 엑셀로 받을 수 있는지(PDF뿐이면 표 추출이 필요), 노임·자재 단가 출처, 견적서 형식(스캔본이면 OCR 필요), 적정 허용 범위(기본 ±10%), 실정보고서 실제 양식(`F06_실정보고서.docx`를 Word로 바꾸면 됨).
+
+## 안전교육 브리핑
+
+작업계획서를 읽어 위험성평가 코드와 작업 내용을 확인하고, 작업 전 교육자료 초안을 만듭니다. OCR·LLM 결과는 초안이므로 **교육자료를 만들기 전에 사람이 계획서 내용을 확인·수정**해야 합니다.
+
+```
+작업계획서 업로드(PDF·사진·HWP/HWPX·TXT) 또는 직접 입력
+  → 계획서 필드·위험성평가 코드 추출 (스캔본은 로컬 비전 모델 사용)
+  → 사람이 OCR 결과를 확인·수정
+  → 위험요인·안전조치 및 작업순서 검토, 관련 코드·보호구·공구 확인
+  → 교육 체크포인트·낭독 대본·작업순서 설명 생성
+  → F07 Word 브리핑 + WAV 음성 + 삽화가 포함된 MP4 슬라이드 영상 + SRT 자막
+```
+
+- **필요한 현장 자료**: 기본 경로 `Data/코레일 자료/코레일 자료/`에 `6. 위험성평가표.hwpx`와 `5. 안전보건상 위험정보.hwp`를 둡니다. 경로·파일명은 `app/config.py` 설정으로 변경할 수 있습니다. 이 내부 자료는 저장소에 포함되지 않으며, 위험성평가표가 없으면 브리핑 검토를 실행할 수 없습니다.
+- **사고사례 참고**: `Data/public/sif_cases.jsonl`의 공개 중대사고 사례에서 작업과 비슷한 사례를 찾아 교육자료에 포함합니다. 사례 자료가 없으면 사례 없이 계속 진행합니다.
+- **영상 삽화**: `/briefing/illust`에서 코드별 후보 삽화를 고르거나 해제할 수 있습니다. 영상은 720p 또는 1080p로 생성합니다.
+- **보관**: 검토 결과와 Word 문서는 기본 1095일, 용량이 큰 음성·영상 파일은 기본 7일 보관하고 화면에서 다시 만들 수 있습니다. 기간은 환경 설정으로 조정하세요.
+- **음성·개인정보**: MeloTTS는 별도 설치가 필요한 로컬 음성 엔진입니다. 선택 가능한 Typecast는 클라우드 서비스로 낭독 문장을 외부로 전송하므로, 내부·민감 정보에는 로컬 엔진을 사용하세요.
 
 ## 임시 데이터(`비상시조치.pdf`) 분석
 
@@ -387,12 +424,15 @@ app/
   ingest/      loader.py(PDF·DOCX·TXT) cleaner.py chunker.py pipeline.py(전체·파일 하나 색인) error_codes.py(표 로더)
   retrieval/   embedder.py vector_store.py bm25.py hybrid.py(RRF) reranker.py router.py synonyms.py
   generation/  prompts.py llm.py selector.py(근거 선택) chat.py(세션·인용·7b 보정) report.py(양식 채우기)
+  agent/       estimate_agent.py (견적 원인분석 도구 에이전트)
+  briefing/    작업계획서 읽기·위험성평가 검토·사고사례·삽화·Word·음성·영상 생성
   services/    estimate.py(견적 검토) library.py(자료실) training.py media.py(사진·음성) safety.py logs.py
-  static/      채팅·견적 검토·자료실·훈련·관리 화면 (빌드 도구·외부 CDN 없음)
+  static/      채팅·견적 검토·안전교육·삽화·자료실·훈련·관리 화면 (빌드 도구·외부 CDN 없음)
   templates/   report_template.docx (기본 보고서 양식)
-scripts/  ingest.py ask.py eval.py eval_confusion.py make_forms.py(공문서 양식 F01~F06 생성) start.ps1(Windows 서버 실행)
+scripts/  ingest.py ask.py eval.py eval_confusion.py eval_briefing.py make_forms.py(F01~F07 양식 생성)
+          pumsem_building_2026.py pumsem_rail_2026.py setup_tts.ps1 start.ps1
 eval/     qa_golden.jsonl  qa_confusion.jsonl  qa_synthetic.jsonl  results/
-tests/    pytest 150개 (외부 서비스 없이 실행)
+tests/    pytest (외부 서비스 없이 실행)
 ```
 
 ## 알려진 이슈 · 할 일
