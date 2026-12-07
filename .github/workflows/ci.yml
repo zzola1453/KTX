@@ -1,0 +1,62 @@
+name: CI · 배포
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: 테스트
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e ".[dev]"
+      - run: pytest -q
+
+  guard:
+    name: 보안 검사
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: 올리면 안 되는 파일 검사
+        run: |
+          # 코레일 실자료(개인 연락처 포함)·비밀값·세션 DB·색인 결과가 추적되면 실패한다.
+          bad=$(git -c core.quotepath=off ls-files | grep -E '(^|/)코레일 자료/|(^|/)\.env$|^Data/using/|^Data/raw/uploads/|\.(db|sqlite|hwp|hwpx|pkl|pem|key|pfx|p12)$' || true)
+          if [ -n "$bad" ]; then
+            echo "::error::올리면 안 되는 파일이 추적되고 있습니다"
+            echo "$bad"
+            exit 1
+          fi
+      - name: 비밀값 검사 (gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  deploy:
+    name: 팀 GPU PC 배포
+    needs: [test, guard]
+    # 저장소 변수 KTX_DEPLOY_DIR을 등록해야 켜진다 (docs/DEPLOY.md). 없으면 건너뜀 — 러너 없이 대기열에 쌓이지 않게.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.KTX_DEPLOY_DIR != ''
+    runs-on: [self-hosted, windows, ktx]
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: 배포 폴더 갱신 · 재시작 · 상태 확인
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\deploy\deploy.ps1 `
+            -DeployDir "${{ vars.KTX_DEPLOY_DIR }}" -Source "$env:GITHUB_WORKSPACE" -Sha "${{ github.sha }}"

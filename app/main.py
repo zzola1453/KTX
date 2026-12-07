@@ -3,6 +3,7 @@
 import json
 import logging
 import re
+import subprocess
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -41,6 +42,19 @@ logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
 log = logging.getLogger(__name__)
+
+
+def _commit() -> str | None:
+    """실행 중인 코드의 git 커밋. 배포 스크립트가 /health로 새 버전이 떴는지 확인한다."""
+    try:
+        out = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=Path(__file__).parent.parent,
+                             capture_output=True, text=True, timeout=5)
+        return out.stdout.strip() or None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+COMMIT = _commit()
 
 
 def _warm_up() -> None:
@@ -141,7 +155,7 @@ def briefing_page() -> FileResponse:
 @app.get("/health")
 def health() -> dict:
     s = get_settings()
-    status = {"llm_model": s.llm_model, "embed_model": s.embed_model}
+    status = {"commit": COMMIT, "llm_model": s.llm_model, "embed_model": s.embed_model}
     try:
         status["indexed_chunks"] = VectorStore().count()
         status["qdrant"] = "ok"

@@ -1,4 +1,4 @@
-# 코레일챗 서버 실행 (Windows). 사내망의 다른 PC에서 http://<이 PC IP>:8000/ 으로 접속한다.
+﻿# 코레일챗 서버 실행 (Windows). 사내망의 다른 PC에서 http://<이 PC IP>:8000/ 으로 접속한다.
 #   powershell -ExecutionPolicy Bypass -File scripts\start.ps1
 # Qdrant가 안 떠 있으면 Docker(docker compose)로, Docker가 없으면 %LOCALAPPDATA%\qdrant\qdrant.exe 로 띄운다.
 $ErrorActionPreference = "Stop"
@@ -20,4 +20,7 @@ if (-not (Get-NetTCPConnection -LocalPort 6333 -State Listen -ErrorAction Silent
     while (-not (Get-NetTCPConnection -LocalPort 6333 -State Listen -ErrorAction SilentlyContinue)) { Start-Sleep 1 }
 }
 
-uvicorn app.main:app --host 0.0.0.0 --port 8000
+# 작업 스케줄러(scripts\deploy\install_service.ps1)로 띄울 때는 venv가 활성화돼 있지 않으므로 .venv의 uvicorn을 먼저 쓴다.
+$uvicorn = Join-Path (Get-Location) ".venv\Scripts\uvicorn.exe"
+if (-not (Test-Path $uvicorn)) { $uvicorn = "uvicorn" }
+& $uvicorn app.main:app --host 0.0.0.0 --port 8000
