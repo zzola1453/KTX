@@ -10,7 +10,7 @@
 
 | 작업 | 언제 | 어디서 | 내용 |
 | --- | --- | --- | --- |
-| 테스트 | 모든 푸시·PR | GitHub 러너 (ubuntu) | `pip install -e ".[dev]"` → `pytest` (외부 서비스 불필요) |
+| 테스트 | 모든 푸시·PR | GitHub 러너 (ubuntu) | `pip install -e ".[dev,briefing]"` → `pytest` (외부 서비스 불필요) |
 | 보안 검사 | 모든 푸시·PR | GitHub 러너 (ubuntu) | 코레일 실자료·`.env`·DB·hwp·색인 결과가 추적되면 실패, gitleaks로 비밀값 검사 |
 | 배포 | `main` 푸시, 위 둘 통과 후 | 팀 GPU PC (self-hosted runner) | `scripts/deploy/deploy.ps1` |
 
