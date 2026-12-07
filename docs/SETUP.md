@@ -117,6 +117,7 @@ GPU VRAM에 맞춰 **한 줄을 골라** 받고, 같은 모델 이름을 `.env`�
 | 기능 | 설치 | 없으면 |
 |---|---|---|
 | 현장 사진 분석 | `ollama pull qwen2.5vl:7b` (6GB) | 사진은 무시하고 글로만 검색 (안내 문구 표시) |
+| 안전교육 작업계획서 읽기·검토 | `ollama pull qwen3.5:9b` | 모델이 없으면 브리핑 읽기·검토 불가 |
 | 서버 음성 인식 | `pip install -e ".[stt]"` → 첫 사용 때 whisper small(약 0.5GB) 자동 다운로드 | 브라우저 음성 인식으로 대체 (인터넷 필요) |
 
 Windows에서 Ollama를 WSL에 설치했다면 이 명령은 WSL 터미널에서 실행합니다.
@@ -132,8 +133,10 @@ Windows에서 Ollama를 WSL에 설치했다면 이 명령은 WSL 터미널에서
 conda를 쓴다면 venv 대신 `conda create -n ktx python=3.11 && conda activate ktx`.
 
 ```bash
-pip install -e ".[dev,stt]"                # stt: 서버 음성 인식. 재순위화까지 쓰려면 ".[dev,stt,rerank]" (torch 포함, 수 GB)
+pip install -e ".[dev,stt,briefing]"       # stt: 서버 음성 인식, briefing: 브리핑 영상·이미지 생성
 ```
+
+재순위화까지 쓰려면 `pip install -e ".[dev,stt,briefing,rerank]"`를 실행합니다(`torch` 포함, 수 GB). 안전교육 브리핑의 기본 모델 이름은 `.env`의 `BRIEFING_VLM_MODEL`, `BRIEFING_LLM_MODEL`에서 바꿀 수 있습니다. MeloTTS 음성을 쓰려면 Windows에서 별도 Python 3.10 환경을 설치합니다: `powershell -ExecutionPolicy Bypass -File scripts\setup_tts.ps1` (GPU가 없으면 `-Cpu`). 별도 설치가 없으면 Windows 내장 SAPI 음성으로 대체합니다.
 
 **`.env`를 만든 뒤 `LLM_MODEL`을 ③에서 받은 모델로 고칩니다.** `.env.example`의 기본값은 16GB GPU용 `qwen2.5:14b`입니다. Ollama·Qdrant 주소(`OLLAMA_URL`, `QDRANT_URL`)도 여기서 바꿉니다.
 
@@ -202,7 +205,16 @@ pytest
 | POST / DELETE | `/library/upload` | 자료 올리기(multipart `file`, 그 파일만 색인) / 올린 자료 지우기(`?path=uploads/…`) |
 | POST | `/estimate/review` | multipart `file`(xlsx·csv), `vendor`, `tolerance`(%), `title` → 항목별 비교 결과 |
 | POST | `/estimate/review/{id}/report` | 실정보고서(F06) 생성 → `{id, title}`, 파일은 `GET /reports/{id}/docx` |
+| GET | `/estimate/review/{id}` | 견적 검토 결과 조회 |
+| POST | `/estimate/auto` | 검토 → 원인 분석 에이전트 → F06 실정보고서 초안까지 SSE로 실행 |
+| POST | `/estimate/review/{id}/agent` | 기존 검토 결과의 원인 분석 에이전트 실행 (SSE) |
 | GET | `/estimate/trends?vendor=` | 업체·공종별 과거 견적 경향 |
+| GET / POST | `/library/review` | 자료·섹션별 검수 상태와 메모 조회·저장 |
+| POST | `/briefing/read` | 작업계획서(PDF·사진·HWP/HWPX·TXT) 읽기 초안 |
+| POST | `/briefing/review` | 수정한 계획서 검토, 체크포인트·교육자료·미디어 생성 |
+| GET | `/briefing/history`, `/briefing/{id}/result`, `/briefing/{id}/status` | 교육 기록·검토 결과·미디어 생성 상태 |
+| GET / POST | `/briefing/{id}/{docx,wav,mp4,srt}`, `/briefing/{id}/media`, `/briefing/{id}/card/{n}` | 브리핑 파일 내려받기, 음성·영상 재생성, 카드 이미지 조회 |
+| GET / POST | `/briefing/codes`, `/briefing/illust/list`, `/briefing/illust/choose` | 위험성평가 코드·삽화 후보 조회 및 영상 삽화 선택 |
 | GET / POST | `/glossary`, `/training/scenarios`, `/training/grade`, `/feedback`, `/admin/stats`, `/stt` | 용어집, 훈련, 피드백, 관리 통계, 서버 음성 인식 |
 
 - `sources`에는 답변에서 `[n]`으로 **실제로 인용된** 근거만 들어갑니다(섹션 번호, 경로, 인쇄 쪽번호, 기관).
