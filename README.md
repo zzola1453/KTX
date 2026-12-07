@@ -1,6 +1,6 @@
 <div align="center">
 
-<!-- TODO: 표지 이미지 docs/images/cover.webp (채팅 화면 + 근거 카드) -->
+<img src="docs/images/cover.webp" alt="코레일챗 채팅 화면: 열차 화재 시 차장 조치를 근거 번호와 함께 답하고 출처 카드·안전 경고를 보여 줌" width="100%">
 
 # 코레일 현업 AX 에이전트
 
@@ -32,25 +32,32 @@
 
 <table>
   <tr>
-    <th width="25%">① 근거 인용 질의응답</th>
-    <th width="25%">② 보고서 작성</th>
-    <th width="25%">③ 견적 검토</th>
-    <th width="25%">④ 아침 안전교육 브리핑</th>
+    <th width="50%">① 근거 인용 질의응답</th>
+    <th width="50%">② 보고서 작성</th>
   </tr>
   <tr>
-    <!-- TODO: 화면 캡처 docs/images/{chat,report,estimate,briefing}.webp 로 교체 -->
-    <td align="center">채팅 화면</td>
-    <td align="center">보고서 파일 카드</td>
-    <td align="center">항목별 품셈 비교 표</td>
-    <td align="center">브리핑 영상 카드</td>
+    <td align="center"><img src="docs/images/chat.webp" alt="질문에 근거 번호를 단 답변과 출처 카드, 과거 유사 사례, 조치 보고서 만들기 버튼" width="420"></td>
+    <td align="center"><img src="docs/images/report.webp" alt="매뉴얼 조치 기준 원문이 붙은 보고서와 미리보기·Word·.md 파일 카드" width="420"></td>
   </tr>
   <tr>
     <td>올린 문서를 검색해 근거 번호 <code>[n]</code>과 함께 답하고, 근거가 없으면 "찾을 수 없음"으로 답함</td>
     <td>"○○ 장애 보고서 작성해줘"라고 하면 공문서 양식 Word 파일(F00~F05)로 작성함</td>
+  </tr>
+  <tr>
+    <th>③ 견적 검토</th>
+    <th>④ 아침 안전교육 브리핑</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/images/estimate.webp" alt="견적 금액·품셈 기준·차이율 요약과 항목별 과다·매칭 실패·물량 확인 필요 판정 표" width="420"></td>
+    <td align="center"><img src="docs/images/briefing.webp" alt="작업계획서 내용을 사람이 확인·수정하는 입력 화면 (가상 계획서)" width="420"></td>
+  </tr>
+  <tr>
     <td>업체 견적서(엑셀)를 표준품셈 기준 금액과 비교해 과다·과소를 판정하고 실정보고서(F06) 초안을 만듦</td>
     <td>작업계획서 스캔본을 읽어 위험성평가를 펼치고 체크포인트·낭독 대본·음성·자막 영상을 만듦</td>
   </tr>
 </table>
+
+<sub>화면은 모두 검증용 교재 PDF와 가상 견적서·가상 작업계획서로 찍었습니다.</sub>
 
 - **학습 없음, 외부 API 없음**: 로컬 LLM(Ollama)만 쓰고, 자료가 서버 밖으로 나가지 않음. 단, 브리핑 음성을 외부 음성 합성 서비스(Typecast)로 고르면 낭독 문장이 외부로 전송되므로 내부·민감 정보에는 로컬 엔진(MeloTTS)을 씀
 - **자료실에서 바로 반영**: PDF·Word·엑셀·CSV·텍스트를 올리면 그 파일만 몇 초 만에 색인됨
@@ -77,10 +84,6 @@
 | 고장 대응 지원·교육 훈련 | 개발 완료 |
 
 ## 2. 미리보기
-
-<div align="center">
-  <!-- TODO: 시연 GIF docs/images/demo.gif (질문 → 근거 인용 답변 → 출처 원문 패널 → 보고서 작성) -->
-</div>
 
 - 질문 → 근거 인용 답변 → 출처를 누르면 오른쪽 패널에 원문 PDF 해당 쪽 → "보고서 작성해줘" → Word 파일 카드
 - 견적서 업로드 → 항목별 판정 표 → 실정보고서
