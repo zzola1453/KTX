@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     keep_alive: str = "24h"
     llm_temperature: float = 0.1
     llm_num_ctx: int = 8192
+    # 외부 모델 비교 평가 전용(RemoteLLM). 공개·가상 자료로만 쓰고 사내망 배포 .env에는 넣지 않는다.
+    gemini_api_key: str = ""
+    openai_api_key: str = ""
 
     qdrant_url: str = "http://127.0.0.1:6333"
     qdrant_collection: str = "manuals"

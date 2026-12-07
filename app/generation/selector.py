@@ -48,7 +48,7 @@ class EvidenceSelector:
     def __init__(self, llm: LLM):
         self.llm = llm
         # fail-open 이라 실패가 답변에 드러나지 않는다. 모델 비교 평가에서 이 횟수를 함께 본다.
-        self.stats = {"calls": 0, "parse_fail": 0, "empty": 0}
+        self.stats = {"calls": 0, "parse_fail": 0, "empty": 0, "cross_doc_dropped": 0}
 
     def select(self, question: str, hits: list[tuple[Chunk, float]]) -> list[tuple[Chunk, float]]:
         """고른 근거만 반환. 선택 실패·빈 선택이면 원래 hits를 그대로 돌려준다(답변 단계에서 판단)."""
@@ -70,10 +70,17 @@ class EvidenceSelector:
             if isinstance(i, int) and 1 <= i <= len(hits) and i not in seen:
                 seen.add(i)
                 picked.append(hits[i - 1])
+        # 보충 근거는 첫 근거와 같은 문서에서만. 문서마다 같은 상황을 다른 기준으로 적어 두면(차량별 축전지 전압 74V·84V)
+        # 큰 모델일수록 둘 다 관련 있다고 보고 한 답에 섞는다(qwen3:14b q36). 7b 프롬프트 규칙으로는 못 막아 코드로 거른다.
+        if picked:
+            doc = picked[0][0].doc_id
+            kept = [h for h in picked if h[0].doc_id == doc]
+            self.stats["cross_doc_dropped"] += len(picked) - len(kept)
+            picked = kept
         # 같은 섹션이 여러 청크로 나뉜 경우 함께 넘긴다
-        secs = {c.section_no for c, _ in picked}
+        secs = {(c.doc_id, c.section_no) for c, _ in picked}
         for h in hits:
-            if h[0].section_no in secs and h not in picked:
+            if (h[0].doc_id, h[0].section_no) in secs and h not in picked:
                 picked.append(h)
         if not picked:
             self.stats["empty"] += 1

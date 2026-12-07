@@ -61,6 +61,7 @@ pytest tests/test_chunker.py::test_이름          # 단일 테스트
      → HybridRetriever  dense(Qdrant/bge-m3) + BM25(kiwipiepy) → RRF(k=60) → (선택) cross-encoder rerank
                         BM25 질의만 Data/synonyms.json으로 확장(synonyms.py, "불/NNG"처럼 품사 지정 가능). 재색인 불필요.
                         매뉴얼에 이미 나오는 말은 넣지 말 것 — 정전→단전을 넣었더니 옆 섹션이 끌려와 hybrid Hit@1이 떨어졌다
+                        BM25 질의에서는 한 글자 용언(가·있·되)을 뺀다 — 매뉴얼 문체에 드물어 IDF만 높아 엉뚱한 섹션이 1위로 올랐다(h04)
                         → org_hint가 있으면 prefer_org로 다른 기관 섹션만 뒤로 민다(지목 기관을 앞으로 끌면 무관한 섹션이 올라옴)
      → EvidenceSelector LLM이 JSON 스키마로 상위 근거 중 상황·기관·주체가 맞는 것만 최대 3개 선택
      → 프롬프트 조립     SYSTEM_PROMPT + 최근 4턴 이력 + <근거> 블록
@@ -71,7 +72,9 @@ pytest tests/test_chunker.py::test_이름          # 단일 테스트
 
 - **근거 선택(`selector.py`)이 이 프로젝트의 핵심 개선점.** 비슷한 섹션(터널/승강장, 한국철도공사/서울교통공사)을 LLM이 섞어 답하는 문제를 잡는다. 섹션 혼동 통과율 0.64 → 0.93. 실패하거나 빈 선택이면 원래 hits를 그대로 통과시킨다(fail-open). `SELECT_ON=false`로 끌 수 있다.
 - **인용 기반 출처 필터링.** LLM 답변의 `[n]` 표기(`[1-2]` 범위, `[1, 2]` 나열 포함 — `chat.cite_numbers`와 `app.js`의 `citeNums`를 함께 고칠 것)를 파싱해 실제로 인용된 근거만 `sources`에 넣는다(`cited_hits`). `found` 여부는 답변이 `NOT_FOUND` 상수로 시작하는지로 판정한다(`is_found`). 즉 **`prompts.py`의 규칙 4(인용 표기)와 규칙 2(NOT_FOUND 문구)를 바꾸면 API 응답 계약과 평가 지표가 같이 깨진다.**
-- **7b 보정(`chat.py`)**: 근거 선택이 근거를 골랐는데(weak 아님) NOT_FOUND로 답하면 `RETRY_PROMPT`로 한 번 더 묻는다(`_doubtful`/`_retry`). `[6.3.3]`·`[M01 2.1]`·`[근거 1]` 인용은 `fix_cites`가 `[n]`으로 고친다(스트리밍은 `]`까지 모아서). `qwen3.5:9b`는 이 PC(8GB)에서 일부 CPU로 돌아 중앙 24초(7b 4초) — 거절률만 0.8→1.0, 나머지 지표는 같거나 낮아 7b 유지.
+- **7b 보정(`chat.py`)**: 근거 선택이 근거를 골랐는데(weak 아님) NOT_FOUND로 답하면 `RETRY_PROMPT`로 한 번 더 묻는다(`_doubtful`/`_retry`). `[6.3.3]`·`[M01 2.1]`·`[근거 1]` 인용은 `fix_cites`가 `[n]`으로 고친다(스트리밍은 `]`까지 모아서). `qwen3.5:9b`는 이 PC(8GB)에서 일부 CPU로 돌아 중앙 24초(7b 4초) — 거절률만 0.8→1.0, 나머지 지표는 같거나 낮아 7b 유지. 2026-12 비교(근거 선택 포함): qwen3:14b는 거절 1.0·키워드 재현율 0.956으로 Gemini 3.5 Flash-Lite와 비슷하나 같은 문서 안의 옆 섹션을 보충으로 붙여 citation_precise가 낮다(0.889). exaone3.5:7.8b는 문서 밖 질문 거절 0.2로 부적합.
+- **근거 선택은 첫 근거와 같은 문서만 남긴다**(`cross_doc_dropped`). 문서마다 같은 상황을 다른 기준으로 적으면(축전지 74V·84V) 한 답에 섞였다.
+- **외부 모델 비교(`RemoteLLM`)**: `--model gemini:<모델>`·`openai:<모델>`이면 OpenAI 호환 API(`.env`의 `GEMINI_API_KEY`·`OPENAI_API_KEY`). 평가 전용 — 공개 교재·가상 자료만, 사내망 배포 `.env`에는 넣지 않는다. Gemini 무료 등급은 Flash 하루 20회라 평가 불가, Flash-Lite는 됨. GitHub Models는 2026-07 종료.
 - **서비스 조립은 `app/deps.py` 한 곳.** API·CLI·평가 스크립트가 모두 `build_service` / `build_retriever`를 쓴다. 새 컴포넌트는 여기에 연결한다. 재색인 후에는 `reset_service()`가 BM25 인덱스를 다시 읽는다(세션 이력은 유지).
 - **세션은 sqlite**(`SessionStore`, `Data/using/sessions.db`, 최근 4턴, 최대 1000세션 LRU). 서버 재시작 후에도 남는다. CLI·평가·테스트는 `:memory:`.
 - **VRAM 8GB 환경**: LLM과 bge-m3가 GPU에서 서로 밀어내며 질문마다 재로딩된다. `EMBED_ON_CPU=true` + `LLM_MODEL=qwen2.5:7b`. `KEEP_ALIVE`(기본 24h)와 서버 시작 시 `_warm_up`이 모델을 미리 올린다(warm-up의 `num_ctx`가 질문과 다르면 첫 질문에서 재로딩됨).

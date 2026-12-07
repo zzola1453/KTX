@@ -123,7 +123,7 @@ def main() -> None:
     ap.add_argument("--set", choices=["golden", "synthetic"], help="평가셋 이름 (eval/qa_<이름>.jsonl). --data보다 우선")
     ap.add_argument("--rerank", action="store_true")
     ap.add_argument("--generate", action="store_true")
-    ap.add_argument("--model", default=None, help="생성 평가에 쓸 Ollama 모델 (기본: .env LLM_MODEL)")
+    ap.add_argument("--model", default=None, help="생성 평가 모델 (기본: .env LLM_MODEL). gemini:<모델>·openai:<모델>은 외부 API — 공개·가상 자료만")
     ap.add_argument("--no-select", action="store_true", help="근거 선택 단계 끄기")
     args = ap.parse_args()
 
@@ -150,6 +150,8 @@ def main() -> None:
         report["generation"]["select"] = svc.selector is not None
         if svc.selector is not None:
             report["generation"]["select_stats"] = dict(svc.selector.stats)
+        if hasattr(svc.llm, "usage"):
+            report["generation"]["usage"] = svc.llm.usage
         g = report["generation"]
         print({k: v for k, v in g.items() if k != "rows"})
 

@@ -4,7 +4,7 @@ import threading
 
 from app.config import get_settings
 from app.generation.chat import ChatService, SessionStore
-from app.generation.llm import LLM
+from app.generation.llm import LLM, RemoteLLM, is_remote
 from app.generation.selector import EvidenceSelector
 from app.retrieval.bm25 import BM25Index
 from app.retrieval.embedder import Embedder
@@ -35,7 +35,7 @@ def build_service(
 ) -> ChatService:
     """sessions를 안 주면 메모리 세션 (CLI·평가 스크립트). 서버는 get_service가 sqlite 세션을 넘긴다."""
     s = get_settings()
-    llm = LLM(model=model)
+    llm = RemoteLLM(model) if is_remote(model) else LLM(model=model)  # 외부 모델은 비교 평가 전용
     selector = EvidenceSelector(llm) if (s.select_on if select is None else select) else None
     return ChatService(build_retriever(), llm, sessions=sessions, selector=selector)
 

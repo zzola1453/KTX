@@ -48,9 +48,19 @@ def test_counts_fallbacks_for_eval():
     for sel in (bad, empty, ok):
         sel.select("q", HITS)
         sel.select("q", HITS[:1])  # 후보 1개면 LLM을 부르지 않아 집계하지 않음
-    assert bad.stats == {"calls": 1, "parse_fail": 1, "empty": 0}
-    assert empty.stats == {"calls": 1, "parse_fail": 0, "empty": 1}
-    assert ok.stats == {"calls": 1, "parse_fail": 0, "empty": 0}
+    assert bad.stats == {"calls": 1, "parse_fail": 1, "empty": 0, "cross_doc_dropped": 0}
+    assert empty.stats == {"calls": 1, "parse_fail": 0, "empty": 1, "cross_doc_dropped": 0}
+    assert ok.stats == {"calls": 1, "parse_fail": 0, "empty": 0, "cross_doc_dropped": 0}
+
+
+def test_drops_supplements_from_other_documents():
+    """문서가 다르면 같은 상황이라도 기준이 다를 수 있어(축전지 74V·84V) 첫 근거의 문서만 남긴다."""
+    other = chunk("6.2", title="축전지").model_copy(update={"chunk_id": "m:6.2:0", "doc_id": "m"})
+    same_no = chunk("2.7.3.3").model_copy(update={"chunk_id": "m:2.7.3.3:0", "doc_id": "m"})
+    hits = [*HITS, (other, 0.004), (same_no, 0.003)]
+    sel = EvidenceSelector(ScriptedLLM(json.dumps({"ids": [3, 5]})))
+    assert [c.chunk_id for c, _ in sel.select("q", hits)] == ["d:2.7.3.2:0"]
+    assert sel.stats["cross_doc_dropped"] == 1
 
 
 def test_service_passes_only_selected_evidence_to_answer():
