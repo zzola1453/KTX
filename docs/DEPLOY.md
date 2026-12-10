@@ -82,17 +82,17 @@ LLM이 GPU PC의 Ollama에서 돌기 때문에 서버를 옮기지 않고, 팀�
 1. **GPU PC**: https://tailscale.com/download 에서 Windows용 설치 → 팀 대표 계정으로 로그인.
    - 트레이 아이콘 → Preferences → **Run unattended** 켜기 (Windows에 아무도 로그인 안 해도 연결 유지. 서버가 작업 스케줄러로 뜨므로 필요).
    - 관리 콘솔(https://login.tailscale.com/admin/machines)에서 이 PC 이름을 `ktx-gpu`로 바꾸고 **Disable key expiry** (기본은 일정 기간 뒤 재로그인 필요).
-2. **방화벽**: Tailscale 주소 대역에서만 8000을 엽니다 (관리자 PowerShell).
-   ```powershell
-   New-NetFirewallRule -DisplayName "KTX 8000 (Tailscale)" -Direction Inbound -Protocol TCP -LocalPort 8000 -RemoteAddress 100.64.0.0/10 -Action Allow
-   ```
-3. **팀원**: 관리 콘솔 Users → Invite로 초대 → 각자 기기(PC·폰)에 Tailscale 설치·로그인.
-4. **접속**: 서버는 `scripts\start.ps1`(또는 `uvicorn app.main:app --host 0.0.0.0 --port 8000`)로 띄웁니다. `--host` 없이 띄우면 127.0.0.1에만 열려 다른 기기에서 안 들어옵니다. 주소는 `http://ktx-gpu:8000/` (MagicDNS. 안 되면 콘솔에 보이는 `100.x.y.z` 주소).
-5. **(선택) HTTPS**: 브라우저는 http 원격 주소에서 마이크·클립보드를 막아 음성 입력·복사 버튼이 안 됩니다. 필요하면 GPU PC에서
+2. **접속 열기 (기본, 방화벽 변경 없음)**: 서버는 그대로 두고 GPU PC에서 한 번 실행합니다.
    ```powershell
    tailscale serve --bg 8000
    ```
-   → `https://ktx-gpu.<tailnet 이름>.ts.net/` 으로 접속 (tailnet 안에서만 열림). 관리 콘솔 DNS 탭에서 MagicDNS·HTTPS Certificates가 켜져 있어야 합니다.
+   Tailscale이 받아서 이 PC의 8000으로 넘겨 주므로 Windows 방화벽에 8000을 열 필요가 없고, 서버가 127.0.0.1에만 떠 있어도 됩니다. `--bg`라 재부팅 뒤에도 유지됩니다. 처음엔 관리 콘솔 DNS 탭에서 MagicDNS·HTTPS Certificates를 켜라고 할 수 있습니다.
+3. **팀원**: 관리 콘솔 Users → Invite로 초대 → 각자 기기(PC·폰)에 Tailscale 설치·같은 tailnet에 로그인.
+4. **접속**: `https://ktx-gpu.<tailnet 이름>.ts.net/` (정확한 주소는 `tailscale serve status`). https라 폰에서도 마이크(음성 입력)·복사 버튼이 됩니다.
+5. **(대안) serve 없이 직접**: 서버를 `--host 0.0.0.0`으로 띄우고(`scripts\start.ps1`이 그렇게 함) Tailscale 대역에서만 8000을 엽니다. 이때 주소는 `http://ktx-gpu:8000/`이고, http라 브라우저가 마이크·클립보드를 막습니다.
+   ```powershell
+   New-NetFirewallRule -DisplayName "KTX 8000 (Tailscale)" -Direction Inbound -Protocol TCP -LocalPort 8000 -RemoteAddress 100.64.0.0/10 -Action Allow
+   ```
 
 - **`tailscale funnel`은 쓰지 마세요.** 인터넷 전체에 공개됩니다.
 - `serve`로 들어온 요청은 서버에 127.0.0.1로 보이지만, `/ingest`는 프록시 헤더(`X-Forwarded-For`, `Tailscale-User-Login` 등)가 있으면 거절합니다(`main._from_server_pc`). 재색인은 GPU PC에서 `http://127.0.0.1:8000`으로 직접 하세요.
