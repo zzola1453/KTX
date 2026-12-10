@@ -166,6 +166,14 @@ def test_ingest_is_blocked_from_other_hosts(client_with):
     assert client_with("x").post("/ingest").status_code == 403  # TestClient 주소는 'testclient'
 
 
+@pytest.mark.parametrize("header", ["X-Forwarded-For", "Tailscale-User-Login", "CF-Connecting-IP"])
+def test_ingest_is_blocked_through_local_proxy(client_with, header):
+    # tailscale serve·터널은 같은 PC에서 전달해 주소가 127.0.0.1로 보인다
+    client_with("x")
+    local = TestClient(main.app, client=("127.0.0.1", 50000))
+    assert local.post("/ingest", headers={header: "someone"}).status_code == 403
+
+
 def test_session_store_evicts_oldest(monkeypatch):
     monkeypatch.setattr(chat_mod, "MAX_SESSIONS", 2)
     s = SessionStore()

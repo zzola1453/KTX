@@ -172,10 +172,20 @@ def health() -> dict:
     return status
 
 
+# 같은 PC의 프록시(tailscale serve, 터널 등)를 거친 요청은 주소가 127.0.0.1로 보이지만 원격 사용자다. 이 헤더로 가려낸다.
+PROXY_HEADERS = ("x-forwarded-for", "forwarded", "tailscale-user-login", "cf-connecting-ip")
+
+
+def _from_server_pc(request: Request) -> bool:
+    if request.client is None or request.client.host not in ("127.0.0.1", "::1", "localhost"):
+        return False
+    return not any(h in request.headers for h in PROXY_HEADERS)
+
+
 @app.post("/ingest", response_model=IngestResponse)
 async def ingest(request: Request) -> IngestResponse:
     # 재색인은 컬렉션을 지우고 다시 만들어 그동안 모든 사용자의 검색이 멈춘다. 서버 PC에서만 허용한다.
-    if request.client is None or request.client.host not in ("127.0.0.1", "::1", "localhost"):
+    if not _from_server_pc(request):
         raise HTTPException(403, "재색인은 서버 PC에서만 실행할 수 있습니다.")
     try:
         res = await run_in_threadpool(pipeline.run)

@@ -73,7 +73,30 @@ Settings → Branches → `main`에 규칙을 추가하고 '테스트', '보안 
 | 손으로 다시 배포 | Actions → CI · 배포 → Run workflow (main) |
 | 서버 재시작 | `Stop-ScheduledTask KTX-Server; Start-ScheduledTask KTX-Server` (포트가 안 비면 `deploy.ps1`처럼 8000 프로세스 종료) |
 | 로그 | `C:\ktx\Data\using\server.log` |
-| 접속 | 같은 망에서 `http://<GPU PC IP>:8000/` (방화벽에서 8000 허용). 인증이 없으므로 외부 공개 링크로 열지 않습니다 |
+| 접속 | 같은 망에서 `http://<GPU PC IP>:8000/` (방화벽에서 8000 허용). 밖에서는 아래 Tailscale로. 인증이 없으므로 외부 공개 링크로 열지 않습니다 |
+
+## 밖에서 접속 (Tailscale)
+
+LLM이 GPU PC의 Ollama에서 돌기 때문에 서버를 옮기지 않고, 팀원 기기와 GPU PC를 Tailscale(사설 VPN)로 묶어 접속합니다. 공개 주소가 생기지 않아 초대받은 기기만 들어옵니다. 앱에 로그인이 없으므로 이 방식이 전제입니다.
+
+1. **GPU PC**: https://tailscale.com/download 에서 Windows용 설치 → 팀 대표 계정으로 로그인.
+   - 트레이 아이콘 → Preferences → **Run unattended** 켜기 (Windows에 아무도 로그인 안 해도 연결 유지. 서버가 작업 스케줄러로 뜨므로 필요).
+   - 관리 콘솔(https://login.tailscale.com/admin/machines)에서 이 PC 이름을 `ktx-gpu`로 바꾸고 **Disable key expiry** (기본은 일정 기간 뒤 재로그인 필요).
+2. **접속 열기 (기본, 방화벽 변경 없음)**: 서버는 그대로 두고 GPU PC에서 한 번 실행합니다.
+   ```powershell
+   tailscale serve --bg 8000
+   ```
+   Tailscale이 받아서 이 PC의 8000으로 넘겨 주므로 Windows 방화벽에 8000을 열 필요가 없고, 서버가 127.0.0.1에만 떠 있어도 됩니다. `--bg`라 재부팅 뒤에도 유지됩니다. 처음엔 관리 콘솔 DNS 탭에서 MagicDNS·HTTPS Certificates를 켜라고 할 수 있습니다.
+3. **팀원**: 관리 콘솔 Users → Invite로 초대 → 각자 기기(PC·폰)에 Tailscale 설치·같은 tailnet에 로그인.
+4. **접속**: `https://ktx-gpu.<tailnet 이름>.ts.net/` (정확한 주소는 `tailscale serve status`). https라 폰에서도 마이크(음성 입력)·복사 버튼이 됩니다.
+5. **(대안) serve 없이 직접**: 서버를 `--host 0.0.0.0`으로 띄우고(`scripts\start.ps1`이 그렇게 함) Tailscale 대역에서만 8000을 엽니다. 이때 주소는 `http://ktx-gpu:8000/`이고, http라 브라우저가 마이크·클립보드를 막습니다.
+   ```powershell
+   New-NetFirewallRule -DisplayName "KTX 8000 (Tailscale)" -Direction Inbound -Protocol TCP -LocalPort 8000 -RemoteAddress 100.64.0.0/10 -Action Allow
+   ```
+
+- **`tailscale funnel`은 쓰지 마세요.** 인터넷 전체에 공개됩니다.
+- `serve`로 들어온 요청은 서버에 127.0.0.1로 보이지만, `/ingest`는 프록시 헤더(`X-Forwarded-For`, `Tailscale-User-Login` 등)가 있으면 거절합니다(`main._from_server_pc`). 재색인은 GPU PC에서 `http://127.0.0.1:8000`으로 직접 하세요.
+- GPU PC가 꺼지거나 절전에 들어가면 접속이 끊깁니다. 전원 옵션에서 절전을 끄세요.
 
 ## 주의
 
