@@ -87,7 +87,7 @@ LLM이 GPU PC의 Ollama에서 돌기 때문에 서버를 옮기지 않고, 팀�
    New-NetFirewallRule -DisplayName "KTX 8000 (Tailscale)" -Direction Inbound -Protocol TCP -LocalPort 8000 -RemoteAddress 100.64.0.0/10 -Action Allow
    ```
 3. **팀원**: 관리 콘솔 Users → Invite로 초대 → 각자 기기(PC·폰)에 Tailscale 설치·로그인.
-4. **접속**: `http://ktx-gpu:8000/` (MagicDNS. 안 되면 콘솔에 보이는 `100.x.y.z` 주소).
+4. **접속**: 서버는 `scripts\start.ps1`(또는 `uvicorn app.main:app --host 0.0.0.0 --port 8000`)로 띄웁니다. `--host` 없이 띄우면 127.0.0.1에만 열려 다른 기기에서 안 들어옵니다. 주소는 `http://ktx-gpu:8000/` (MagicDNS. 안 되면 콘솔에 보이는 `100.x.y.z` 주소).
 5. **(선택) HTTPS**: 브라우저는 http 원격 주소에서 마이크·클립보드를 막아 음성 입력·복사 버튼이 안 됩니다. 필요하면 GPU PC에서
    ```powershell
    tailscale serve --bg 8000
