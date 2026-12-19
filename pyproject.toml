@@ -11,7 +11,7 @@ dependencies = [
     "pymupdf",
     "qdrant-client",
     "ollama",
-    "kiwipiepy",
+    "kiwipiepy<0.26",  # 0.26은 "사상 사고"를 사상/사(VV)/고로 나눠 동의어 확장이 깨짐 (test_용언_어간_매칭)
     "rank-bm25",
     "python-docx",
     "python-multipart",  # 자료 업로드·견적서·음성
