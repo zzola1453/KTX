@@ -2,7 +2,7 @@
 
 [README로 돌아가기](../README.md) · [팀 GPU PC 자동 배포](DEPLOY.md)
 
-> 빠른 순서만 보려면: 묶음 만들기 [scripts/offline/README.md](../scripts/offline/README.md) · 설치하는 사람용 [scripts/offline/INSTALL.md](../scripts/offline/INSTALL.md)(묶음 안에 `설치방법.md`로 들어감)
+> 빠른 순서만 보려면: 묶음 만들기 [scripts/offline/README.md](../scripts/offline/README.md) · 내부망 PC 설치 [scripts/offline/INSTALL.md](../scripts/offline/INSTALL.md)(묶음 안에 `설치방법.md`로 들어감) · 이 PC에 바로 설치 [scripts/offline/INSTALL_LOCAL.md](../scripts/offline/INSTALL_LOCAL.md)
 
 코레일 내부망 서버는 인터넷이 안 되므로 `pip install`·`ollama pull`·`docker pull`을 쓸 수 없습니다. 그래서 **인터넷이 되는 Windows PC에서 묶음 폴더를 만들고**, 그 폴더를 서버로 옮긴 뒤 **스크립트 하나로 설치**합니다. 갱신할 때도 같은 방법을 씁니다.
 
@@ -19,7 +19,7 @@
 | Ollama 설치 파일 (만드는 PC와 같은 버전) + 모델 파일(manifest·blob) | `%LOCALAPPDATA%\Programs\Ollama`, `%USERPROFILE%\.ollama\models` |
 | `.env` (`-EnvFile`, 없으면 `.env.example`) | 처음 설치할 때만 `C:\ktx\.env` |
 | (선택 `-WithTts`) MeloTTS 전용 환경 + Hugging Face 모델 | `C:\ktx\.venv-tts`, `tools\python-tts` |
-| (선택 `-KorailData`) 브리핑용 코레일 자료 | `C:\ktx\Data\코레일 자료` |
+| (선택 `-KorailData`) 브리핑용 코레일 자료. 보통은 묶지 않고 설치 후 안전교육 화면에서 올림 | `C:\ktx\Data\코레일 자료` |
 
 ## 1. 묶음 만들기 (인터넷 되는 Windows PC)
 
@@ -45,7 +45,7 @@ powershell -ExecutionPolicy Bypass -File scripts\offline\pack.ps1 -EnvFile .env.
 | `-EnvFile <파일>` | 서버에 깔 `.env`. 안 주면 `scripts\offline\env.server`(채팅·브리핑·현장 사진 모두 `qwen3.5:9b`, 모델은 `bge-m3`와 둘만 담김)를 씀. `EMBED_MODEL`·`LLM_MODEL`·`BRIEFING_VLM_MODEL`·`BRIEFING_LLM_MODEL`(+ 적었으면 `VLM_MODEL`)을 읽어 그 모델을 담는다. 없으면 `.env.example`과 기본값(bge-m3, qwen2.5:14b, qwen3.5:9b) |
 | `-Models a,b,c` | 모델 목록을 직접 지정 (예: GPU 8GB 서버면 `bge-m3,qwen2.5:7b,qwen3.5:9b`) |
 | `-WithTts` | MeloTTS 음성까지 담는다. 먼저 이 PC에서 `scripts\setup_tts.ps1`로 `.venv-tts`를 만들고 합성 확인까지 끝나 있어야 함. 서버 GPU가 없으면 `setup_tts.ps1 -Cpu`로 만든 환경을 담을 것. 안 담으면 Windows 음성(Heami)으로 대신 |
-| `-KorailData "Data\코레일 자료"` | 브리핑 자료를 함께 담는다. **개인 연락처가 있으니 묶음을 외부로 보내지 말 것** |
+| `-KorailData "Data\코레일 자료"` | 브리핑 자료를 함께 담는다. 보통은 필요 없음: 설치 후 사업소가 안전교육 화면의 '위험성평가 자료'에서 직접 올림. 미리 넣어 보내야 할 때만 쓰고, **묶음을 외부로 보내지 말 것** |
 | `-OllamaModels <폴더>` | Ollama 모델 폴더. Ollama를 WSL에서 돌린다면 `\\wsl.localhost\Ubuntu\usr\share\ollama\.ollama\models`처럼 지정 |
 | `-NoPull` | `ollama pull`을 건너뛰고 이미 받아 둔 모델만 담음 |
 | `-Extras briefing` | pip extras. 음성 입력까지 쓰려면 `briefing,stt` (단, faster-whisper 모델은 따로 옮겨야 함, 아래 참고) |

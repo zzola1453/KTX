@@ -1,6 +1,11 @@
 # 오프라인 설치 묶음 만들기 (우리 팀용)
 
-인터넷 없는 내부망 PC에 코레일챗을 설치하려면, **인터넷 되는 Windows PC에서 설치 묶음을 먼저 만들어** USB로 옮깁니다. 묶음을 만든 PC에 그대로 설치해 쓸 수도 있습니다([4번](#4-이-pc에-바로-설치하기-서버로-옮기지-않을-때)). 이 문서는 묶음을 만드는 방법이고, 내부망 PC에서 설치하는 방법은 [INSTALL.md](INSTALL.md)에 있습니다(묶음 안에는 `설치방법.md`로 들어감).
+인터넷 없는 내부망 PC에 코레일챗을 설치하려면, **인터넷 되는 Windows PC에서 설치 묶음을 먼저 만들어** USB로 옮깁니다. 이 문서는 묶음 만드는 쪽의 상세(옵션·문제 해결)입니다. 처음부터 끝까지 따라 하는 설치 문서는 두 가지입니다.
+
+| 문서 | 언제 |
+| --- | --- |
+| [INSTALL.md](INSTALL.md) | **내부망 PC**(인터넷 없음)에 설치. 묶음 안에는 `설치방법.md`로 들어감 |
+| [INSTALL_LOCAL.md](INSTALL_LOCAL.md) | 인터넷 되는 **이 PC**에 바로 설치 |
 
 ```
 [인터넷 PC]  pack.ps1  →  ktx-offline-<커밋>\  ──USB──▶  [내부망 PC]  install.ps1
@@ -13,7 +18,8 @@
 | `pack.ps1` | 설치 묶음을 만든다 (인터넷 PC에서 실행) |
 | `env.server` | 내부망 서버에 깔릴 설정. 모델을 `qwen3.5:9b` 하나로 통일 |
 | `install.ps1` | 내부망 PC에서 설치한다 (묶음 안의 것을 씀) |
-| `INSTALL.md` | 설치하는 사람용 설명서 |
+| `INSTALL.md` | 내부망 PC 설치 설명서 (묶음 안에 `설치방법.md`로 들어감) |
+| `INSTALL_LOCAL.md` | 이 PC에 바로 설치하는 설명서 |
 
 KTX 저장소 없이 **이 폴더만 복사해 와도** 묶음을 만들 수 있습니다. `pack.ps1`이 GitHub에서 저장소를 임시 폴더로 받아 묶고, 끝나면 지웁니다. 단, `env.server`는 꼭 `pack.ps1` 옆에 같이 두세요(없으면 `qwen2.5:14b` 기본 설정으로 묶임).
 
@@ -61,7 +67,7 @@ powershell -ExecutionPolicy Bypass -File .\pack.ps1
 | `-Models a,b` | 담을 모델을 직접 지정 (예: `bge-m3,qwen2.5:7b`) |
 | `-Ref <브랜치·커밋>` | GitHub의 다른 브랜치·커밋으로 묶기 |
 | `-NoPull` | 모델을 새로 받지 않고 이 PC에 있는 것만 담기 |
-| `-KorailData "<폴더>"` | 아침 안전교육용 코레일 자료를 함께 담기. **개인 연락처가 있으니 묶음을 외부로 보내지 말 것** |
+| `-KorailData "<폴더>"` | 아침 안전교육용 코레일 자료를 함께 담기. 보통은 필요 없음: 설치 후 사업소가 안전교육 화면의 '위험성평가 자료'에서 직접 올림. 미리 넣어 보내야 할 때만 쓰고, **묶음을 외부로 보내지 말 것** |
 | `-WithTts` | MeloTTS 음성 담기. 저장소 안의 `pack.ps1`로만 됨(`scripts\setup_tts.ps1`로 `.venv-tts`를 먼저 만듦) |
 
 전체 옵션과 설치 내부 동작은 [docs/OFFLINE.md](../../docs/OFFLINE.md)를 보세요.
@@ -72,23 +78,7 @@ powershell -ExecutionPolicy Bypass -File .\pack.ps1
 
 ## 4. 이 PC에 바로 설치하기 (서버로 옮기지 않을 때)
 
-묶음을 만든 PC를 그대로 서버로 쓸 때는 USB로 옮길 필요 없이, 만든 묶음 안의 `install.ps1`을 바로 실행합니다.
-
-```powershell
-cd C:\ktx-pack\offline
-dir                                        # ktx-offline-xxxxxxx 폴더 이름 확인
-powershell -ExecutionPolicy Bypass -File .\ktx-offline-xxxxxxx\install.ps1
-```
-
-- **빨리 끝납니다**: Ollama와 모델이 이미 이 PC에 있어서 Ollama 설치·모델 복사를 건너뜁니다.
-- **개발용 저장소와 따로 설치됩니다**: 프로그램은 `C:\ktx`에 깔리고, git으로 받은 KTX 폴더(OneDrive 등)는 건드리지 않습니다.
-- **먼저 개발용 서버를 끄세요**: 개발할 때 띄운 `uvicorn`(8000번)이나 Docker Qdrant(6333번)가 떠 있으면 포트가 겹칩니다. Docker Qdrant는 저장소에서 `docker compose down`.
-- **방화벽은 필요 없습니다**: 이 PC에서만 쓰면 `-OpenFirewall` 없이 `http://127.0.0.1:8000/`으로 접속합니다. 같은 사내망의 다른 PC에서도 쓰려면 관리자 PowerShell에서 `-OpenFirewall`을 붙여 한 번 더 실행합니다.
-- **로그온하면 자동으로 켜집니다**: 작업 스케줄러 `KTX-Server`가 창 없이 서버를 띄웁니다. PC를 끄거나 로그아웃하면 서버도 멈추니, 계속 쓸 PC면 절전 모드를 끄세요.
-- **설치 후 묶음 폴더**: 내용이 `C:\ktx`와 Ollama 모델 폴더로 복사되므로 지워도 됩니다. 다시 설치하거나 다른 PC에도 깔 때를 위해 보관해 두는 것이 편합니다.
-- **갱신**: 코드를 고쳐 push한 뒤 `pack.ps1`로 묶음을 다시 만들고, 새 묶음의 `install.ps1`을 실행합니다. 설정(`C:\ktx\.env`)·올린 자료·기록은 그대로 남습니다.
-
-설치 확인과 평소 운영(재시작, 설정, 로그)은 [INSTALL.md](INSTALL.md)의 3~4번과 같습니다.
+USB 없이 묶음을 만든 PC에 그대로 설치하는 방법은 [INSTALL_LOCAL.md](INSTALL_LOCAL.md)에 따로 정리했습니다.
 
 ## 서버 GPU가 8GB 이하라면
 
