@@ -1,6 +1,8 @@
 ﻿# 내부망(인터넷 없음) Windows 서버에 옮길 오프라인 설치 묶음을 만든다. 인터넷이 되는 Windows PC에서 실행한다.
 #   powershell -ExecutionPolicy Bypass -File scripts\offline\pack.ps1
 #   powershell -ExecutionPolicy Bypass -File scripts\offline\pack.ps1 -EnvFile .env -WithTts -KorailData "Data\코레일 자료"
+# 저장소 없이 이 offline 폴더만 복사해 실행해도 된다: 그때는 GitHub에서 저장소를 임시 폴더로 받아 묶고(git·인터넷 필요),
+# 묶음은 실행한 위치에 ktx-offline-<커밋>으로 만든다. -EnvFile·-Out 등의 상대 경로도 실행한 위치 기준.
 # 만들어진 폴더(dist\ktx-offline-<커밋>)를 통째로 USB·내부 공유폴더로 옮기고, 서버에서 그 안의 install.ps1을 실행한다.
 # 모델 파일이 4GB를 넘으므로 USB는 exFAT·NTFS여야 한다(FAT32 불가). 자세한 순서는 docs/OFFLINE.md.
 #
@@ -8,6 +10,7 @@
 #   · 파이썬 패키지 wheel · Qdrant 실행 파일 · Ollama 설치 파일 · Ollama 모델 파일 · (선택) 음성 전용 환경 · (선택) 코레일 자료
 param(
     [string]$Ref = "HEAD",
+    [string]$Repo = "https://github.com/zzola1453/KTX.git",   # offline 폴더만 있을 때 받을 저장소
     [string]$Out = "",                        # 기본: dist\ktx-offline-<커밋 7자리>
     [string]$EnvFile = "",                    # 서버에 처음 깔 .env. 없으면 .env.example. 모델 이름도 여기서 읽는다
     [string[]]$Models = @(),                  # 직접 지정하면 .env 대신 이 목록 (예: bge-m3,qwen2.5:7b,qwen3.5:9b)
@@ -22,7 +25,27 @@ param(
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"      # Windows PowerShell 5.1은 진행 막대 때문에 다운로드가 수십 배 느려진다
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+$startDir = (Get-Location).Path
 $root = Split-Path (Split-Path $PSScriptRoot)
+$clone = ""
+if (-not (Test-Path (Join-Path $root "pyproject.toml")) -or -not (Test-Path (Join-Path $root ".git"))) {
+    # offline 폴더만 따로 복사해 실행한 경우: 저장소를 임시 폴더에 받아 그것으로 묶는다
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) { throw "git이 필요합니다 (https://git-scm.com 에서 설치)." }
+    $clone = Join-Path $env:TEMP ("ktx-src-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
+    Write-Host "저장소가 옆에 없어 받습니다: $Repo"
+    git clone --quiet $Repo $clone
+    if ($LASTEXITCODE) { throw "git clone 실패: $Repo (인터넷 연결·주소 확인)" }
+    if ($Ref -ne "HEAD") {
+        git -C $clone checkout --quiet $Ref
+        if ($LASTEXITCODE) { throw "커밋·브랜치를 찾을 수 없습니다: $Ref" }
+    }
+    # 사용자가 준 상대 경로는 실행한 위치 기준으로 (아래에서 작업 위치가 임시 저장소로 바뀜)
+    foreach ($n in "Out", "EnvFile", "KorailData", "OllamaModels") {
+        $v = Get-Variable $n -ValueOnly
+        if ($v -and -not [IO.Path]::IsPathRooted($v)) { Set-Variable $n (Join-Path $startDir $v) }
+    }
+    $root = $clone
+}
 Set-Location $root
 
 function Step([string]$msg) { Write-Host "`n== $msg" -ForegroundColor Cyan }
@@ -81,7 +104,10 @@ $sha = (git rev-parse $Ref).Trim()
 if ($LASTEXITCODE) { throw "커밋을 찾을 수 없습니다: $Ref" }
 $short = $sha.Substring(0, 7)
 if (git status --porcelain --untracked-files=no) { Write-Warning "커밋하지 않은 수정은 묶음에 들어가지 않습니다 ($short 기준)." }
-if (-not $Out) { $Out = Join-Path $root "dist\ktx-offline-$short" }
+if (-not $Out) {
+    $base = if ($clone) { $startDir } else { Join-Path $root "dist" }
+    $Out = Join-Path $base "ktx-offline-$short"
+}
 New-Item -ItemType Directory -Force $Out, "$Out\installers", "$Out\wheels", "$Out\tools" | Out-Null
 $Out = (Resolve-Path $Out).Path
 Write-Host "묶음: $Out (커밋 $short)"
@@ -115,8 +141,9 @@ $envLines = Get-Content $EnvFile -Encoding UTF8 | ForEach-Object {
     if ($_ -match '^\s*([A-Z_]+)\s*=\s*\S' -and $secretKeys -contains $Matches[1]) { Write-Warning "$($Matches[1]) 값을 비워서 담습니다."; "$($Matches[1])=" } else { $_ }
 }
 [IO.File]::WriteAllLines("$Out\env.bundle", [string[]]$envLines, (New-Object Text.UTF8Encoding $false))
-Copy-Item (Join-Path $PSScriptRoot "install.ps1") "$Out\install.ps1" -Force
-Copy-Item (Join-Path $PSScriptRoot "README.txt") "$Out\설치방법.txt" -Force
+# 설치 스크립트는 묶는 소스와 같은 커밋의 것을 담는다
+Copy-Item (Join-Path $root "scripts\offline\install.ps1") "$Out\install.ps1" -Force
+Copy-Item (Join-Path $root "scripts\offline\README.txt") "$Out\설치방법.txt" -Force
 
 # ── 2. 파이썬 + wheel ──
 Step "파이썬 $PythonVersion · 패키지 wheel"
@@ -193,7 +220,10 @@ if ($WithTts) {
     Step "MeloTTS 음성 환경"
     $venvTts = Join-Path $root ".venv-tts"
     $cfg = Join-Path $venvTts "pyvenv.cfg"
-    if (-not (Test-Path $cfg)) { throw ".venv-tts가 없습니다. 먼저 scripts\setup_tts.ps1을 실행하세요." }
+    if (-not (Test-Path $cfg)) {
+        if ($clone) { throw "-WithTts는 저장소 안의 pack.ps1로만 됩니다 (저장소에서 scripts\setup_tts.ps1로 .venv-tts를 먼저 만듦)." }
+        throw ".venv-tts가 없습니다. 먼저 scripts\setup_tts.ps1을 실행하세요."
+    }
     $line = Select-String -Path $cfg -Pattern '^\s*version(_info)?\s*=\s*(\d+\.\d+\.\d+)' | Select-Object -First 1
     if (-not $line) { throw "pyvenv.cfg에서 파이썬 버전을 찾지 못했습니다: $cfg" }
     $ttsPy = $line.Matches[0].Groups[2].Value
@@ -226,6 +256,7 @@ $info = [ordered]@{
 }
 $info | ConvertTo-Json | Set-Content "$Out\bundle.json" -Encoding UTF8
 Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
+if ($clone) { Set-Location $startDir; Remove-Item $clone -Recurse -Force -ErrorAction SilentlyContinue }
 
 $size = (Get-ChildItem $Out -Recurse -File | Measure-Object Length -Sum).Sum / 1GB
 Write-Host ("`n완료: {0} ({1:N1} GB)" -f $Out, $size) -ForegroundColor Green

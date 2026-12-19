@@ -23,6 +23,15 @@
 
 필요한 것: git, Ollama(Windows), 이 저장소. 파이썬은 묶음에 넣을 것을 받아서 쓰므로 따로 없어도 됩니다.
 
+저장소 없이 `scripts\offline` 폴더만 복사해 와도 됩니다. 그 폴더의 `pack.ps1`을 실행하면 GitHub에서 저장소를 임시 폴더로 받아(`-Repo`로 주소 변경, `-Ref`로 브랜치·커밋 지정) 묶고, 묶음은 **실행한 위치**에 `ktx-offline-<커밋>`으로 만들어집니다. `-EnvFile` 같은 상대 경로도 실행한 위치 기준입니다. 이때는 git이 필요하고, `-WithTts`는 쓸 수 없습니다(저장소 안에서 만든 `.venv-tts`가 필요).
+
+```powershell
+cd D:\offline
+powershell -ExecutionPolicy Bypass -File .\pack.ps1 -EnvFile .env.server
+```
+
+저장소 안에서는 아래처럼 실행합니다(묶음은 `dist\ktx-offline-<커밋>`).
+
 ```powershell
 cd <저장소>
 # 서버에서 쓸 .env를 먼저 정한다 (모델 이름을 여기서 읽어 그 모델만 담음)
