@@ -45,12 +45,19 @@ log = logging.getLogger(__name__)
 
 
 def _commit() -> str | None:
-    """실행 중인 코드의 git 커밋. 배포 스크립트가 /health로 새 버전이 떴는지 확인한다."""
+    """실행 중인 코드의 git 커밋. 배포 스크립트가 /health로 새 버전이 떴는지 확인한다.
+    오프라인 설치(scripts/offline)는 git이 없으므로 묶음을 만들 때 적은 VERSION 파일을 읽는다."""
+    root = Path(__file__).parent.parent
     try:
-        out = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=Path(__file__).parent.parent,
+        out = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=root,
                              capture_output=True, text=True, timeout=5)
-        return out.stdout.strip() or None
+        if sha := out.stdout.strip():
+            return sha
     except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        return (root / "VERSION").read_text(encoding="utf-8").strip()[:7] or None
+    except OSError:
         return None
 
 

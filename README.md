@@ -212,6 +212,7 @@ uvicorn app.main:app --port 8000                  # http://127.0.0.1:8000/
 - 사양별 모델 선택, OS별 Docker·Ollama 설치, 설치 확인, 문제 해결, CLI·API는 [docs/SETUP.md](docs/SETUP.md)에 있음
 - Windows 서버 PC는 `powershell -ExecutionPolicy Bypass -File scripts\start.ps1` 하나로 Qdrant와 서버를 사내망용으로 띄움
 - CI(테스트·보안 검사)는 모든 푸시·PR에서 돎. 팀 GPU PC 자동 배포는 준비만 돼 있고 꺼져 있음 ([docs/DEPLOY.md](docs/DEPLOY.md))
+- 인터넷 없는 내부망 Windows 서버는 오프라인 설치 묶음으로 설치·갱신함: 인터넷 PC에서 `scripts\offline\pack.ps1` → 서버에서 `install.ps1` ([docs/OFFLINE.md](docs/OFFLINE.md))
 - 서비스 주소는 `localhost` 대신 `127.0.0.1`로 둠 (Windows에서 IPv6 시도로 연결마다 약 2초 지연)
 - 아침 안전교육은 `Data/코레일 자료/코레일 자료/`에 `6. 위험성평가표.hwpx`·`5. 안전보건상 위험정보.hwp`(git 미추적)를 직접 둬야 동작함 (경로는 `app/config.py`). 모델은 `ollama pull qwen3.5:9b`
 - 다음 단계: 내부망 설치 → 현업이 실제 매뉴얼·품셈·양식 업로드 → 실제 질문으로 평가셋 재작성 → 보고서 양식을 코레일 실제 양식으로 교체(자리표시자 `{{제목}} {{보고일시}} {{본문}}`만 지키면 됨)
