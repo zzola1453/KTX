@@ -88,6 +88,18 @@ function Read-EnvFile([string]$path) {
     return $map
 }
 
+function Test-Ollama {
+    try { Invoke-RestMethod "http://127.0.0.1:11434/api/version" -TimeoutSec 3 | Out-Null; return $true } catch { return $false }
+}
+
+function Find-Ollama {
+    $c = Get-Command ollama -ErrorAction SilentlyContinue
+    if ($c) { return $c.Source }
+    $p = Join-Path $env:LOCALAPPDATA "Programs\Ollama\ollama.exe"
+    if (Test-Path $p) { return $p }
+    return ""
+}
+
 function Get-ManifestPath([string]$modelsDir, [string]$model) {
     # ollama 모델 이름 → manifests 경로. qwen2.5:7b → registry.ollama.ai\library\qwen2.5\7b
     $name, $tag = $model -split ":", 2
@@ -110,6 +122,8 @@ if (-not $Out) {
 }
 New-Item -ItemType Directory -Force $Out, "$Out\installers", "$Out\wheels", "$Out\tools" | Out-Null
 $Out = (Resolve-Path $Out).Path
+$free = (Get-PSDrive -Name ($Out.Substring(0, 1))).Free / 1GB
+if ($free -lt 25) { Write-Warning ("묶음을 만들 드라이브의 여유 공간이 {0:N0}GB입니다. 약 20GB가 필요합니다." -f $free) }
 Write-Host "묶음: $Out (커밋 $short)"
 
 if (-not $QdrantVersion) {
@@ -181,22 +195,42 @@ if (-not (Test-Path "$Out\tools\qdrant\qdrant.exe")) { throw "qdrant.exe가 압�
 # ── 4. Ollama 설치 파일 + 모델 ──
 Step "Ollama"
 $ollamaVer = ""
-if (Get-Command ollama -ErrorAction SilentlyContinue) {
-    $v = (Invoke-Quiet { ollama -v }).text
+$ollamaExe = Find-Ollama
+if ($ollamaExe) {
+    $v = (Invoke-Quiet { & $ollamaExe -v }).text
     if ($v -match '(\d+\.\d+\.\d+)') { $ollamaVer = $Matches[1] }
 }
 if ($ollamaVer) {
     # 이 PC와 같은 버전을 담는다 (모델을 받은 버전과 서버 버전이 같아야 안전)
     Get-File "https://github.com/ollama/ollama/releases/download/v$ollamaVer/OllamaSetup.exe" "$Out\installers\OllamaSetup.exe"
 } else {
-    Write-Warning "이 PC에 ollama 명령이 없어 최신 Ollama 설치 파일을 담습니다."
+    Write-Host "  이 PC에 Ollama가 없어 최신 설치 파일을 담습니다."
     Get-File "https://github.com/ollama/ollama/releases/latest/download/OllamaSetup.exe" "$Out\installers\OllamaSetup.exe"
+}
+if (-not $NoPull) {
+    # 모델을 받으려면 이 PC에도 Ollama가 있어야 한다 → 없으면 방금 담은 설치 파일로 조용히 설치하고 이어서 진행
+    if (-not $ollamaExe) {
+        Write-Host "  이 PC에 Ollama 설치 (모델을 받는 데 필요)"
+        $p = Start-Process "$Out\installers\OllamaSetup.exe" -ArgumentList "/VERYSILENT", "/NORESTART", "/SUPPRESSMSGBOXES", "/SP-" -PassThru -Wait
+        if ($p.ExitCode) { throw "Ollama 설치 실패 (종료 코드 $($p.ExitCode)). $Out\installers\OllamaSetup.exe를 직접 실행한 뒤 다시 실행하세요." }
+        $ollamaExe = Find-Ollama
+        if (-not $ollamaExe) { throw "Ollama를 설치했지만 실행 파일을 찾지 못했습니다. 새 PowerShell 창에서 다시 실행하세요." }
+        $v = (Invoke-Quiet { & $ollamaExe -v }).text
+        if ($v -match '(\d+\.\d+\.\d+)') { $ollamaVer = $Matches[1] }
+        for ($i = 0; $i -lt 15 -and -not (Test-Ollama); $i++) { Start-Sleep 1 }   # 설치 프로그램이 띄운 트레이 앱이 서버를 열 때까지
+    }
+    if (-not (Test-Ollama)) {
+        Write-Host "  Ollama 서버 시작"
+        Start-Process $ollamaExe -ArgumentList "serve" -WindowStyle Hidden
+        for ($i = 0; $i -lt 60 -and -not (Test-Ollama); $i++) { Start-Sleep 1 }
+        if (-not (Test-Ollama)) { throw "Ollama 서버가 60초 안에 뜨지 않았습니다. Ollama를 직접 실행한 뒤 다시 실행하세요." }
+    }
 }
 
 if (-not $OllamaModels) { $OllamaModels = if ($env:OLLAMA_MODELS) { $env:OLLAMA_MODELS } else { Join-Path $env:USERPROFILE ".ollama\models" } }
 foreach ($m in $Models) {
     if (-not $NoPull) {
-        ollama pull $m
+        & $ollamaExe pull $m
         if ($LASTEXITCODE) { throw "ollama pull 실패: $m" }
     }
     $manifest = Get-ManifestPath $OllamaModels $m
