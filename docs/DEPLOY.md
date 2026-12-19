@@ -73,7 +73,7 @@ Settings → Branches → `main`에 규칙을 추가하고 '테스트', '보안 
 | --- | --- |
 | 배포 | `main`에 병합(푸시)하면 자동. 진행 상황은 Actions 탭 |
 | 손으로 다시 배포 | Actions → CI · 배포 → Run workflow (main) |
-| 서버 재시작 | `Stop-ScheduledTask KTX-Server; Start-ScheduledTask KTX-Server` (포트가 안 비면 `deploy.ps1`처럼 8000 프로세스 종료) |
+| 서버 재시작 | `powershell -ExecutionPolicy Bypass -File scripts\restart.ps1` (작업만 껐다 켜면 안의 uvicorn이 남아 포트를 계속 잡음) |
 | 로그 | `C:\ktx\Data\using\server.log` |
 | 접속 | 같은 망에서 `http://<GPU PC IP>:8000/` (방화벽에서 8000 허용). 밖에서는 아래 Tailscale로. 인증이 없으므로 외부 공개 링크로 열지 않습니다 |
 

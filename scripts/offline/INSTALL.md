@@ -62,7 +62,7 @@ powershell -ExecutionPolicy Bypass -File D:\ktx-offline-xxxxxxx\install.ps1 -Ope
 | 하고 싶은 것 | 방법 |
 | --- | --- |
 | 서버 켜기 | PC에 로그온하면 자동으로 켜집니다 (작업 스케줄러 `KTX-Server`). 창은 뜨지 않습니다 |
-| 서버 다시 시작 | `Stop-ScheduledTask KTX-Server; Start-ScheduledTask KTX-Server` |
+| 서버 다시 시작 | `powershell -ExecutionPolicy Bypass -File C:\ktx\scripts\restart.ps1` (작업 스케줄러만 껐다 켜면 옛 서버가 남아 바뀐 것이 반영되지 않음) |
 | 자료(매뉴얼) 올리기 | 채팅 화면의 자료실에서 PDF·Word·엑셀·텍스트를 올리면 몇 초 안에 반영됩니다 |
 | 설정 바꾸기 | `C:\ktx\.env`를 메모장으로 고친 뒤 서버 다시 시작 |
 | 기록 보기 | `C:\ktx\Data\using\server.log` |
@@ -90,7 +90,8 @@ EMBED_ON_CPU=true
 | --- | --- |
 | `서버가 300초 안에 정상 상태가 되지 않았습니다` | 처음에는 모델을 올리느라 느릴 수 있습니다. 1~2분 뒤 브라우저로 다시 접속. 계속 안 되면 `C:\ktx\Data\using\server.log` 끝부분 확인 |
 | `Ollama에 모델이 안 보입니다` | 다른 Windows 계정으로 Ollama가 돌고 있지 않은지 확인. 환경변수 `OLLAMA_MODELS`가 있으면 그 폴더를 씀 |
-| 화면이 안 열림 | `Get-ScheduledTask KTX-Server`로 상태 확인 → 서버 다시 시작 |
+| 화면이 안 열림 | `Get-ScheduledTask KTX-Server`로 상태 확인 → `powershell -ExecutionPolicy Bypass -File C:\ktx\scripts\restart.ps1` |
+| 설정·파일을 바꿨는데 그대로임 | 옛 서버가 남아 있음 → `powershell -ExecutionPolicy Bypass -File C:\ktx\scripts\restart.ps1` |
 | 다른 PC에서 안 열림 | `-OpenFirewall`(관리자) 실행, 네트워크 프로필이 '공용'이면 '개인'으로 |
 | 답이 매우 느림 | 4번의 그래픽카드 메모리 설정 |
 | 안전교육에서 "위험성평가표가 없습니다" | 3번의 '아침 안전교육 브리핑을 쓰려면'대로 두 파일을 올리기 |
