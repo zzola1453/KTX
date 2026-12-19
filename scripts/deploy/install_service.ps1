@@ -7,8 +7,10 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path (Split-Path $PSScriptRoot)
 New-Item -ItemType Directory -Force (Join-Path $root "Data\using") | Out-Null
 
-$cmd = "/c powershell -NoProfile -ExecutionPolicy Bypass -File scripts\start.ps1 > Data\using\server.log 2>&1"
-$action = New-ScheduledTaskAction -Execute "cmd.exe" -Argument $cmd -WorkingDirectory $root
+# 창 없이 띄운다: 숨긴 powershell이 cmd를 부르고, cmd·start.ps1은 그 숨긴 콘솔을 물려받는다(로그온 때 잠깐 깜빡일 수 있음).
+# 검은 창이 보이면 사람이 닫아 서버가 꺼지므로. 로그 리디렉션은 cmd가 맡는다(PowerShell 5.1의 *>는 UTF-16으로 써서).
+$cmd = '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -Command "& cmd.exe /c ''powershell -NoProfile -ExecutionPolicy Bypass -File scripts\start.ps1 > Data\using\server.log 2>&1''; exit $LASTEXITCODE"'
+$action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument $cmd -WorkingDirectory $root
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
 $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 `
     -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
