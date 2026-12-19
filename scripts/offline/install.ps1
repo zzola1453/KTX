@@ -173,10 +173,16 @@ $ollama = (Get-Command ollama -ErrorAction SilentlyContinue).Source
 if (-not $ollama) { $ollama = Join-Path $env:LOCALAPPDATA "Programs\Ollama\ollama.exe" }
 if (-not (Test-Path $ollama) -and -not (Test-Port 11434)) {
     Write-Host "  Ollama 설치"
-    $p = Start-Process (Join-Path $bundle "installers\OllamaSetup.exe") -ArgumentList "/VERYSILENT", "/NORESTART", "/SUPPRESSMSGBOXES", "/SP-" -PassThru -Wait
+    $p = Start-Process (Join-Path $bundle "installers\OllamaSetup.exe") -ArgumentList "/VERYSILENT", "/NORESTART", "/SUPPRESSMSGBOXES", "/SP-" -PassThru
+    # -Wait는 설치 프로그램이 띄운 Ollama 앱(계속 떠 있음)까지 기다려 멈춘다 → 설치 프로그램 자체만 기다린다
+    $null = $p.Handle; $p.WaitForExit()
     if ($p.ExitCode) { throw "Ollama 설치 실패 (종료 코드 $($p.ExitCode))" }
-    # 설치 프로그램이 트레이 앱을 띄우면 그 앱이 서버를 연다 — 겹쳐 띄우지 않도록 잠깐 기다린다
-    for ($i = 0; $i -lt 15 -and -not (Test-Port 11434); $i++) { Start-Sleep 1 }
+    # 설치 프로그램이 띄운 Ollama 앱(환영 창·트레이)은 닫는다. 서버는 아래에서 창 없이 'ollama serve'로 띄움
+    $odir = Join-Path $env:LOCALAPPDATA "Programs\Ollama"
+    Start-Sleep 2
+    Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($odir, [StringComparison]::OrdinalIgnoreCase) -and (Split-Path -Leaf $_.Path) -ne "ollama.exe" } | Stop-Process -Force -ErrorAction SilentlyContinue
+    # 로그온 때 Ollama 앱이 다시 뜨지 않게 시작프로그램 바로가기를 지운다 (서버는 작업 스케줄러의 start.ps1이 'ollama serve'로 띄움)
+    Remove-Item (Join-Path ([Environment]::GetFolderPath("Startup")) "Ollama.lnk") -ErrorAction SilentlyContinue
 }
 $modelsDir = [Environment]::GetEnvironmentVariable("OLLAMA_MODELS", "User")
 if (-not $modelsDir) { $modelsDir = [Environment]::GetEnvironmentVariable("OLLAMA_MODELS", "Machine") }

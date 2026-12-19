@@ -211,13 +211,18 @@ if (-not $NoPull) {
     # 모델을 받으려면 이 PC에도 Ollama가 있어야 한다 → 없으면 방금 담은 설치 파일로 조용히 설치하고 이어서 진행
     if (-not $ollamaExe) {
         Write-Host "  이 PC에 Ollama 설치 (모델을 받는 데 필요)"
-        $p = Start-Process "$Out\installers\OllamaSetup.exe" -ArgumentList "/VERYSILENT", "/NORESTART", "/SUPPRESSMSGBOXES", "/SP-" -PassThru -Wait
+        $p = Start-Process "$Out\installers\OllamaSetup.exe" -ArgumentList "/VERYSILENT", "/NORESTART", "/SUPPRESSMSGBOXES", "/SP-" -PassThru
+        # -Wait는 설치 프로그램이 띄운 Ollama 앱(계속 떠 있음)까지 기다려 멈춘다 → 설치 프로그램 자체만 기다린다
+        $null = $p.Handle; $p.WaitForExit()
         if ($p.ExitCode) { throw "Ollama 설치 실패 (종료 코드 $($p.ExitCode)). $Out\installers\OllamaSetup.exe를 직접 실행한 뒤 다시 실행하세요." }
+        # 설치 프로그램이 띄운 Ollama 앱(환영 창·트레이)은 닫는다. 서버는 아래에서 창 없이 'ollama serve'로 띄움
+        $odir = Join-Path $env:LOCALAPPDATA "Programs\Ollama"
+        Start-Sleep 2
+        Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($odir, [StringComparison]::OrdinalIgnoreCase) -and (Split-Path -Leaf $_.Path) -ne "ollama.exe" } | Stop-Process -Force -ErrorAction SilentlyContinue
         $ollamaExe = Find-Ollama
         if (-not $ollamaExe) { throw "Ollama를 설치했지만 실행 파일을 찾지 못했습니다. 새 PowerShell 창에서 다시 실행하세요." }
         $v = (Invoke-Quiet { & $ollamaExe -v }).text
         if ($v -match '(\d+\.\d+\.\d+)') { $ollamaVer = $Matches[1] }
-        for ($i = 0; $i -lt 15 -and -not (Test-Ollama); $i++) { Start-Sleep 1 }   # 설치 프로그램이 띄운 트레이 앱이 서버를 열 때까지
     }
     if (-not (Test-Ollama)) {
         Write-Host "  Ollama 서버 시작"
