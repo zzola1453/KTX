@@ -255,3 +255,16 @@ def test_report_fills_korail_template(tmp_path, monkeypatch):
     assert "| 결재 | 담당 | 팀장 | 사업소장 |" in md       # F01 장애보고서 양식의 결재란
     assert "| 보고일시 | 2026. 10. 14.(수) 17:05 |" in md     # 날짜는 모델이 아니라 서버가 채움
     assert "# 사상 사고 발생 보고" in md and "## 1. 발생 개요" in md and "- 일시: 오늘 16:00경" in md
+
+
+def test_commit_falls_back_to_version_file(monkeypatch):
+    """오프라인 설치(scripts/offline)에는 git이 없어 VERSION 파일의 커밋을 /health에 낸다."""
+    from pathlib import Path
+
+    def no_git(*a, **k):
+        raise OSError("git 없음")
+
+    orig = Path.read_text
+    monkeypatch.setattr(main.subprocess, "run", no_git)
+    monkeypatch.setattr(Path, "read_text", lambda self, *a, **k: "abcdef0123456789\n" if self.name == "VERSION" else orig(self, *a, **k))
+    assert main._commit() == "abcdef0"
