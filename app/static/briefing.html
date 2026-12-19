@@ -44,6 +44,12 @@
     .spinner { width: 16px; height: 16px; border: 2px solid var(--border); border-top-color: var(--brand); border-radius: 50%; animation: bf-spin .8s linear infinite; }
     @keyframes bf-spin { to { transform: rotate(360deg); } }
     .bf-busy { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }
+    .bf-src { display: grid; gap: 6px; margin: 8px 0 12px; }
+    .bf-src-row { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: 14px; }
+    .bf-src-row .ok { color: var(--brand); font-weight: 700; }
+    .bf-src-row .no { color: var(--danger); font-weight: 700; }
+    .bf-src-warn { padding: 10px 12px; border-radius: 8px; background: var(--warn-bg); color: var(--warn-ink); font-size: 14px; line-height: 1.55; }
+    #sourceCard[data-ready="true"] .bf-src-upload:not([open]) { margin-top: 0; }
     @media (max-width: 640px) { .field-row { flex-direction: column; gap: 0; } }
   </style>
 </head>
@@ -62,6 +68,20 @@
       <h1>아침 안전교육 브리핑</h1>
       <p class="lead">작업계획서를 올리면 계획서에 번호로만 적힌 위험성평가 항목을 펼쳐 작업순서·안전조치를 검토하고, 교육용 체크포인트·음성·슬라이드 영상을 만듭니다. 영상 카드 삽화는 <a href="/briefing/illust">삽화 고르기</a>에서 정합니다.</p>
       <div class="bf-steps" id="steps"><span data-s="1" aria-current="step">① 계획서 올리기</span><span>›</span><span data-s="2">② 내용 확인·수정</span><span>›</span><span data-s="3">③ 교육자료</span></div>
+
+      <section class="card bf-section" id="sourceCard" aria-labelledby="sourceTitle">
+        <h2 id="sourceTitle">위험성평가 자료</h2>
+        <div id="sourceStatus"><p class="hint">확인하는 중…</p></div>
+        <details class="bf-detail bf-src-upload" id="sourceUpload">
+          <summary id="sourceSummary">자료 올리기·바꾸기</summary>
+          <form id="sourceForm">
+            <label class="field">위험성평가표(.hwpx)·안전보건상 위험정보(.hwp)<input type="file" name="file" accept=".hwpx,.hwp" multiple required>
+              <span class="hint">두 파일을 한 번에 골라도 됩니다. 파일 이름은 달라도 되며, 양식을 확인한 뒤 저장합니다. 자료는 이 서버에만 저장되고 밖으로 나가지 않습니다. 개정되면 새 파일을 다시 올리세요(이전 파일은 하나 보관).</span></label>
+            <button type="submit" class="btn" id="sourceBtn">올리기</button>
+            <div id="sourceMsg"></div>
+          </form>
+        </details>
+      </section>
 
       <form class="card" id="readForm">
         <label class="field">작업계획서 (스캔 PDF·사진·hwpx·hwp·txt)<input type="file" name="file" accept=".pdf,.png,.jpg,.jpeg,.hwpx,.hwp,.txt" required>

@@ -264,4 +264,55 @@ let historyTimer;
 $("#historyQ").addEventListener("input", () => { clearTimeout(historyTimer); historyTimer = setTimeout(loadHistory, 300); });
 loadHistory();
 
-getJSON("/briefing/codes").then((list) => { codeNames = Object.fromEntries(list.map((c) => [c.code, c.name])); renderCodes(); }).catch(() => {});
+function loadCodeNames() {
+  return getJSON("/briefing/codes").then((list) => { codeNames = Object.fromEntries(list.map((c) => [c.code, c.name])); renderCodes(); }).catch(() => {});
+}
+loadCodeNames();
+
+// ── 위험성평가 자료 (사업소가 직접 올림) ──
+function renderSource(st) {
+  const row = (s) => `<div class="bf-src-row"><span class="${s.present ? "ok" : "no"}">${s.present ? "✓" : "✗"}</span><b>${esc(s.label)}</b>
+    <span class="hint">${s.present ? `${esc(s.modified.replace("T", " "))} 올림 · ${Math.max(1, Math.round(s.size / 1024))}KB` : "없음"}</span></div>`;
+  let note = "";
+  if (!st.risk.present) note = `<p class="bf-src-warn">위험성평가표가 없어 브리핑을 만들 수 없습니다. 아래 '자료 올리기'에서 사업소의 <b>위험성평가표(.hwpx)</b>와 <b>안전보건상 위험정보(.hwp)</b>를 올려 주세요.</p>`;
+  else if (!st.hazard.present) note = `<p class="bf-src-warn">안전보건상 위험정보(.hwp)가 없어 공정순서·주의작업·MSDS가 브리핑에서 빠집니다. 함께 올리면 더 자세해집니다.</p>`;
+  $("#sourceStatus").innerHTML = `<div class="bf-src">${row(st.risk)}${row(st.hazard)}</div>
+    ${st.ready ? `<p class="hint">코드 ${st.codes}개를 읽었습니다${st.hazard.present ? ` (위험정보 연결 ${st.with_info}개)` : ""}.</p>` : ""}${note}`;
+  $("#sourceCard").dataset.ready = String(st.ready);
+  $("#sourceUpload").open = !st.risk.present;
+  $("#sourceSummary").textContent = st.ready ? "자료 바꾸기 (개정됐을 때)" : "자료 올리기";
+}
+
+function loadSource() {
+  return getJSON("/briefing/source").then(renderSource).catch((err) => { $("#sourceStatus").innerHTML = `<p class="error">${esc(err.message)}</p>`; });
+}
+
+$("#sourceForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const files = [...e.target.file.files];
+  if (!files.length) return;
+  const btn = $("#sourceBtn");
+  btn.disabled = true;
+  const msgs = [];
+  for (const f of files) {
+    $("#sourceMsg").innerHTML = busy(`${f.name} 확인하는 중…`);
+    const fd = new FormData();
+    fd.append("file", f);
+    fd.append("user", getUser() || "");
+    try {
+      const res = await request("/briefing/source", { method: "POST", body: fd });
+      if (!res.ok) throw new Error(await errorMessage(res));
+      const r = await res.json();
+      msgs.push(`<p class="hint">✓ ${esc(f.name)} → ${esc(r[r.kind].label)} (코드 ${r.found}개)</p>`);
+      renderSource(r);
+    } catch (err) {
+      msgs.push(`<p class="error">${esc(f.name)}: ${esc(err.message)}</p>`);
+    }
+  }
+  $("#sourceMsg").innerHTML = msgs.join("");
+  $("#sourceUpload").open = true;  // 결과 문구가 보이게
+  btn.disabled = false;
+  e.target.reset();
+  loadCodeNames();
+});
+loadSource();

@@ -161,7 +161,9 @@ $envLines = Get-Content $EnvFile -Encoding UTF8 | ForEach-Object {
 [IO.File]::WriteAllLines("$Out\env.bundle", [string[]]$envLines, (New-Object Text.UTF8Encoding $false))
 # 설치 스크립트는 묶는 소스와 같은 커밋의 것을 담는다
 Copy-Item (Join-Path $root "scripts\offline\install.ps1") "$Out\install.ps1" -Force
-Copy-Item (Join-Path $root "scripts\offline\README.txt") "$Out\설치방법.txt" -Force
+$guide = Join-Path $root "scripts\offline\INSTALL.md"
+if (Test-Path $guide) { Copy-Item $guide "$Out\설치방법.md" -Force }
+else { Copy-Item (Join-Path $root "scripts\offline\README.txt") "$Out\설치방법.txt" -Force }   # INSTALL.md가 없던 옛 커밋
 
 # ── 2. 파이썬 + wheel ──
 Step "파이썬 $PythonVersion · 패키지 wheel"

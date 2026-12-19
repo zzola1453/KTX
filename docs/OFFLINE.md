@@ -2,6 +2,8 @@
 
 [README로 돌아가기](../README.md) · [팀 GPU PC 자동 배포](DEPLOY.md)
 
+> 빠른 순서만 보려면: 묶음 만들기 [scripts/offline/README.md](../scripts/offline/README.md) · 설치하는 사람용 [scripts/offline/INSTALL.md](../scripts/offline/INSTALL.md)(묶음 안에 `설치방법.md`로 들어감)
+
 코레일 내부망 서버는 인터넷이 안 되므로 `pip install`·`ollama pull`·`docker pull`을 쓸 수 없습니다. 그래서 **인터넷이 되는 Windows PC에서 묶음 폴더를 만들고**, 그 폴더를 서버로 옮긴 뒤 **스크립트 하나로 설치**합니다. 갱신할 때도 같은 방법을 씁니다.
 
 ```

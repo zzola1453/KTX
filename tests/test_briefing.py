@@ -482,3 +482,50 @@ def test_typecast_falls_back_to_sapi(tmp_path, monkeypatch):
     assert tts.synthesize("안전", tmp_path / "a.wav").stat().st_size == 200
     monkeypatch.setattr(s, "typecast_api_key", "")
     assert tts.engine() != "typecast"  # 키가 없으면 쓰지 않는다
+
+
+@pytest.fixture
+def korail_dir(tmp_path, monkeypatch):
+    """화면에서 올린 자료가 실제 Data/코레일 자료 대신 임시 폴더에 저장되게 한다."""
+    from app.briefing import risk_table as rt
+    from app.config import get_settings
+
+    s = get_settings()
+    monkeypatch.setattr(s, "korail_dir", tmp_path / "korail")
+    monkeypatch.setattr(s, "using_dir", tmp_path / "using")
+    rt.reload_risk_table()
+    yield s.korail_dir
+    rt.reload_risk_table()
+
+
+def test_save_source_checks_form_and_keeps_backup(hwpx, korail_dir):
+    from app.briefing import risk_table as rt
+
+    assert rt.source_status()["ready"] is False
+    data = hwpx.read_bytes()
+    assert rt.save_source("risk", data) == 2
+    dest = korail_dir / "6. 위험성평가표.hwpx"
+    assert dest.read_bytes() == data and set(rt.risk_table()) == {"건축-1", "공통-5"}  # 올리자마자 다시 읽음
+    st = rt.source_status()
+    assert st["ready"] and st["codes"] == 2 and st["risk"]["present"] and not st["hazard"]["present"]
+
+    rt.save_source("risk", data)  # 개정판을 다시 올리면 이전 파일은 .bak으로 하나 남김
+    assert (korail_dir / "6. 위험성평가표.hwpx.bak").exists()
+
+    with pytest.raises(ValueError, match="위험성평가표"):  # 양식이 아니면 저장하지 않고 기존 파일 유지
+        rt.save_source("risk", b"not a zip")
+    assert dest.read_bytes() == data and not (korail_dir / "6. 위험성평가표.hwpx.upload").exists()
+
+
+def test_briefing_source_api(hwpx, korail_dir):
+    from fastapi.testclient import TestClient
+
+    from app import main
+
+    c = TestClient(main.app)
+    assert c.get("/briefing/source").json()["ready"] is False
+    r = c.post("/briefing/source", files={"file": ("6._위험성평가표.hwpx", hwpx.read_bytes())})  # 이름이 달라도 확장자로 가림
+    assert r.status_code == 200 and r.json()["kind"] == "risk" and r.json()["found"] == 2 and r.json()["ready"]
+    assert (korail_dir / "6. 위험성평가표.hwpx").exists()
+    assert c.post("/briefing/source", files={"file": ("x.pdf", b"%PDF")}).status_code == 400
+    assert c.post("/briefing/source", files={"file": ("4. 대상 리스트.hwpx", b"broken")}).status_code == 400

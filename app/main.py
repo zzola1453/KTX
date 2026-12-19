@@ -568,6 +568,30 @@ def illust_choose(body: dict) -> dict:
     return {"code": code, "chosen": True}
 
 
+@app.get("/briefing/source")
+def briefing_source() -> dict:
+    """위험성평가표·위험정보가 서버에 있는지 (안전교육 화면 상단 표시)."""
+    from app.briefing.risk_table import source_status
+
+    return source_status()
+
+
+@app.post("/briefing/source")
+async def briefing_source_upload(file: UploadFile = File(...), user: str = Form("", max_length=50)) -> dict:
+    """사업소 담당자가 위험성평가표(.hwpx)·안전보건상 위험정보(.hwp)를 올린다. 양식을 확인한 뒤 원본 자리에 저장하고 다시 읽는다.
+    코레일 자료라 저장소·설치 묶음에는 넣지 않고 이 서버에만 둔다."""
+    from app.briefing.risk_table import SOURCE_KINDS, save_source, source_status
+
+    name, data = await _read_upload(file, set(SOURCE_KINDS))
+    kind = SOURCE_KINDS[Path(name).suffix.lower()]
+    try:
+        n = await run_in_threadpool(save_source, kind, data)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    log.info("브리핑 자료 교체: %s ← %s (%d개 코드, 올린 사람: %s)", kind, name, n, user.strip() or "미입력")
+    return {"kind": kind, "file": name, "found": n, **source_status()}
+
+
 @app.get("/briefing/codes")
 def briefing_codes() -> list[dict]:
     """위험성평가표 코드 목록 (화면의 코드 편집 도움말)."""
@@ -600,7 +624,7 @@ async def briefing_review(req: BriefingRequest) -> dict:
 
     table = risk_table()
     if not table:
-        raise HTTPException(503, "위험성평가표가 없습니다. Data/코레일 자료/에 위험성평가표(.hwpx)를 넣어 주세요.")
+        raise HTTPException(503, "위험성평가표가 없습니다. 안전교육 화면 위쪽 '위험성평가 자료'에서 위험성평가표(.hwpx)를 올려 주세요.")
     plan = req.plan
     if plan.risk_text and not plan.risk_codes:
         plan.risk_codes = parse_codes(plan.risk_text)

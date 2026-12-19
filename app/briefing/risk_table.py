@@ -8,7 +8,9 @@
 """
 
 import json
+import os
 import re
+import threading
 import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import asdict, dataclass, field
@@ -169,7 +171,7 @@ _TABLE: dict[str, RiskCard] | None = None
 
 
 def risk_table() -> dict[str, RiskCard]:
-    """설정 경로의 위험성평가표 (프로세스당 한 번 읽음). 파일이 없으면 빈 dict."""
+    """설정 경로의 위험성평가표 (한 번 읽어 두고, 화면에서 자료를 새로 올리면 다시 읽음). 파일이 없으면 빈 dict."""
     global _TABLE
     if _TABLE is None:
         from app.config import get_settings
@@ -178,3 +180,77 @@ def risk_table() -> dict[str, RiskCard]:
         risk = s.korail_dir / s.risk_table_name
         _TABLE = load_risk_table(risk, s.korail_dir / s.hazard_info_name, s.using_dir) if risk.exists() else {}
     return _TABLE
+
+
+# ── 화면에서 올리는 원본 자료 ──
+# 코레일 자료는 저장소·설치 묶음에 넣지 않는다(외부 반출 불가). 사업소 담당자가 안전교육 화면에서 서버에 직접 올린다.
+# 확장자로 종류를 가린다: 위험성평가표는 .hwpx, 안전보건상 위험정보는 .hwp. 파일 이름은 설정 이름으로 바꿔 저장한다.
+SOURCE_KINDS = {".hwpx": "risk", ".hwp": "hazard"}
+SOURCE_LABELS = {"risk": "위험성평가표", "hazard": "안전보건상 위험정보"}
+_source_lock = threading.Lock()
+
+
+def source_paths() -> dict[str, Path]:
+    from app.config import get_settings
+
+    s = get_settings()
+    return {"risk": s.korail_dir / s.risk_table_name, "hazard": s.korail_dir / s.hazard_info_name}
+
+
+def reload_risk_table() -> None:
+    global _TABLE
+    _TABLE = None
+
+
+def check_source(kind: str, path: Path) -> int:
+    """올린 파일이 그 양식인지 읽어 보고 찾은 코드 수를 돌려준다. 다른 파일(4번 대상 리스트 등)이면 ValueError."""
+    try:
+        if kind == "risk":
+            n = len(parse_risk_hwpx(path))
+        else:
+            from app.briefing.hwp_text import hwp_paragraphs
+
+            n = len(split_hazard_info(hwp_paragraphs(path)))
+    except Exception as e:  # noqa: BLE001 — 깨진 파일·다른 형식
+        raise ValueError(f"{SOURCE_LABELS[kind]} 파일을 읽지 못했습니다: {e}") from e
+    if n == 0:
+        raise ValueError(f"{SOURCE_LABELS[kind]} 양식이 아닙니다(건축-1·공통-5 같은 코드를 찾지 못함). 올린 파일을 확인하세요.")
+    return n
+
+
+def save_source(kind: str, data: bytes) -> int:
+    """양식을 확인한 뒤 원본 자리에 저장한다. 이전 파일은 '<이름>.bak'으로 하나 남긴다. 찾은 코드 수를 돌려준다."""
+    dest = source_paths()[kind]
+    with _source_lock:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dest.with_name(dest.name + ".upload")
+        tmp.write_bytes(data)
+        try:
+            n = check_source(kind, tmp)
+        except ValueError:
+            tmp.unlink(missing_ok=True)
+            raise
+        if dest.exists():
+            os.replace(dest, dest.with_name(dest.name + ".bak"))
+        os.replace(tmp, dest)
+        reload_risk_table()  # JSON 캐시는 원본 수정 시각으로 맞춰 보므로 저절로 새로 만들어진다
+    return n
+
+
+def source_status() -> dict:
+    """화면 표시용: 자료마다 있는지·언제 올렸는지, 읽힌 코드 수."""
+    from datetime import datetime
+
+    out: dict = {}
+    for kind, path in source_paths().items():
+        st = path.stat() if path.exists() else None
+        out[kind] = {
+            "label": SOURCE_LABELS[kind], "name": path.name, "present": st is not None,
+            "size": st.st_size if st else 0,
+            "modified": datetime.fromtimestamp(st.st_mtime).isoformat(timespec="minutes") if st else "",
+        }
+    table = risk_table()
+    out["codes"] = len(table)
+    out["with_info"] = sum(1 for c in table.values() if c.hazard_info)
+    out["ready"] = bool(table)
+    return out
