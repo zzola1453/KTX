@@ -12,7 +12,7 @@ param(
     [string]$Ref = "HEAD",
     [string]$Repo = "https://github.com/zzola1453/KTX.git",   # offline 폴더만 있을 때 받을 저장소
     [string]$Out = "",                        # 기본: dist\ktx-offline-<커밋 7자리>
-    [string]$EnvFile = "",                    # 서버에 처음 깔 .env. 없으면 .env.example. 모델 이름도 여기서 읽는다
+    [string]$EnvFile = "",                    # 서버에 처음 깔 .env. 없으면 옆의 env.server, 그것도 없으면 .env.example. 모델 이름도 여기서 읽는다
     [string[]]$Models = @(),                  # 직접 지정하면 .env 대신 이 목록 (예: bge-m3,qwen2.5:7b,qwen3.5:9b)
     [string]$Extras = "briefing",             # pip extras (서버에서 쓸 기능)
     [string]$PythonVersion = "3.12.10",
@@ -117,7 +117,11 @@ if (-not $QdrantVersion) {
     $QdrantVersion = if ($m) { $m.Matches[0].Groups[1].Value } else { "v1.19.0" }
 }
 
-if (-not $EnvFile) { $EnvFile = Join-Path $root ".env.example" }
+if (-not $EnvFile) {
+    # 기본은 이 스크립트 옆의 서버용 설정(env.server, 모델 qwen3.5:9b 통일). 없으면 .env.example
+    $srv = Join-Path $PSScriptRoot "env.server"
+    $EnvFile = if (Test-Path $srv) { $srv } else { Join-Path $root ".env.example" }
+}
 if (-not (Test-Path $EnvFile)) { throw ".env 파일이 없습니다: $EnvFile" }
 $envMap = Read-EnvFile $EnvFile
 if (-not $Models -or $Models.Count -eq 0) {

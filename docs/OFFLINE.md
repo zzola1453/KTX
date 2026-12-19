@@ -40,7 +40,7 @@ powershell -ExecutionPolicy Bypass -File scripts\offline\pack.ps1 -EnvFile .env.
 
 | 옵션 | 뜻 |
 | --- | --- |
-| `-EnvFile <파일>` | 서버에 깔 `.env`. `EMBED_MODEL`·`LLM_MODEL`·`BRIEFING_VLM_MODEL`·`BRIEFING_LLM_MODEL`(+ 적었으면 `VLM_MODEL`)을 읽어 그 모델을 담는다. 없으면 `.env.example`과 기본값(bge-m3, qwen2.5:14b, qwen3.5:9b) |
+| `-EnvFile <파일>` | 서버에 깔 `.env`. 안 주면 `scripts\offline\env.server`(채팅·브리핑·현장 사진 모두 `qwen3.5:9b`, 모델은 `bge-m3`와 둘만 담김)를 씀. `EMBED_MODEL`·`LLM_MODEL`·`BRIEFING_VLM_MODEL`·`BRIEFING_LLM_MODEL`(+ 적었으면 `VLM_MODEL`)을 읽어 그 모델을 담는다. 없으면 `.env.example`과 기본값(bge-m3, qwen2.5:14b, qwen3.5:9b) |
 | `-Models a,b,c` | 모델 목록을 직접 지정 (예: GPU 8GB 서버면 `bge-m3,qwen2.5:7b,qwen3.5:9b`) |
 | `-WithTts` | MeloTTS 음성까지 담는다. 먼저 이 PC에서 `scripts\setup_tts.ps1`로 `.venv-tts`를 만들고 합성 확인까지 끝나 있어야 함. 서버 GPU가 없으면 `setup_tts.ps1 -Cpu`로 만든 환경을 담을 것. 안 담으면 Windows 음성(Heami)으로 대신 |
 | `-KorailData "Data\코레일 자료"` | 브리핑 자료를 함께 담는다. **개인 연락처가 있으니 묶음을 외부로 보내지 말 것** |
