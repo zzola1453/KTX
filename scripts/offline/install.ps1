@@ -148,11 +148,14 @@ if ($have -ne $info.python) {
 $wheels = Join-Path $bundle "wheels"
 $vpy = Join-Path $venv "Scripts\python.exe"
 if (-not (Test-Path $vpy)) {
-    # ensurepip에 기대지 않고 묶음의 pip wheel로 pip을 깐다 (nuget 파이썬에 ensurepip이 없을 수 있음)
     & $pyExe -m venv --without-pip $venv
     if ($LASTEXITCODE) { throw "venv 만들기 실패" }
+}
+if ((Invoke-Quiet { & $vpy -m pip --version }).code) {
+    # ensurepip에 기대지 않고 묶음의 pip wheel로 pip을 깐다 (nuget 파이썬에 ensurepip이 없을 수 있음).
+    # '<whl>\pip'로 실행하면 Windows에서 pip이 실행 이름(sys.argv[0]='pip')을 보고 자기 자신을 고친다며 거절한다 → -c로 wheel을 import해 실행
     $pipWhl = Get-ChildItem "$wheels\pip-*.whl" | Select-Object -First 1
-    & $vpy "$($pipWhl.FullName)\pip" install --no-index --find-links $wheels --no-warn-script-location pip
+    & $vpy -c "import sys; sys.path.insert(0, sys.argv[1]); from pip._internal.cli.main import main; sys.exit(main(sys.argv[2:]))" $pipWhl.FullName install --no-index --find-links $wheels --no-warn-script-location pip
     if ($LASTEXITCODE) { throw "pip 설치 실패" }
 }
 Push-Location $InstallDir
