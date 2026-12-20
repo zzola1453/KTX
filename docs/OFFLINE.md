@@ -35,7 +35,7 @@ powershell -ExecutionPolicy Bypass -File .\pack.ps1 -EnvFile .env.server
 저장소 안에서는 아래처럼 실행합니다(묶음은 `dist\ktx-offline-<커밋>`).
 
 ```powershell
-cd <저장소>
+cd <KTX 폴더 경로>   # 예: D:\github\KTX
 # 서버에서 쓸 .env를 먼저 정한다 (모델 이름을 여기서 읽어 그 모델만 담음)
 powershell -ExecutionPolicy Bypass -File scripts\offline\pack.ps1 -EnvFile .env.server
 ```
@@ -54,7 +54,7 @@ powershell -ExecutionPolicy Bypass -File scripts\offline\pack.ps1 -EnvFile .env.
 
 ## 2. 서버에 설치 (내부망 PC)
 
-준비: 64비트 Windows 10/11, NVIDIA 드라이버, 묶음 크기의 약 2배 디스크 여유. 관리자 권한은 필요 없습니다.
+준비: x64 Windows 10/11(Server 2016 이상), RAM 16GB 이상, Visual C++ 2015-2022 런타임(`vcruntime140.dll`, 없으면 Qdrant가 안 뜸 — `pack.ps1`이 담지 않으므로 `vc_redist.x64.exe`를 따로 가져감), 묶음 크기의 약 2배 디스크 여유. NVIDIA GPU가 없으면 CPU로 돎(느림). 관리자 권한은 필요 없습니다. 그래픽카드별 모델·설정은 [INSTALL.md 0번](../scripts/offline/INSTALL.md#0-설치할-pc-확인하기-묶음-만들기-전에). 이미 깔린 Ollama가 묶음보다 오래된 버전이면 `install.ps1`이 업데이트하지 않으므로 묶음의 `installers\OllamaSetup.exe`를 먼저 실행.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File D:\ktx-offline-xxxxxxx\install.ps1
